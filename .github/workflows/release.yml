@@ -57,9 +57,25 @@ jobs:
             echo "ERROR: SYSTEM_ALERT_WINDOW permission missing from APK"
             exit 1
           fi
+          if ! grep -q "android.permission.FOREGROUND_SERVICE" permissions.txt; then
+            echo "ERROR: FOREGROUND_SERVICE permission missing from APK"
+            exit 1
+          fi
+          if ! grep -q "android.permission.FOREGROUND_SERVICE_DATA_SYNC" permissions.txt; then
+            echo "ERROR: FOREGROUND_SERVICE_DATA_SYNC permission missing from APK"
+            exit 1
+          fi
+          if ! grep -q "android.permission.POST_NOTIFICATIONS" permissions.txt; then
+            echo "ERROR: POST_NOTIFICATIONS permission missing from APK"
+            exit 1
+          fi
+          if ! grep -q "android.permission.RECEIVE_BOOT_COMPLETED" permissions.txt; then
+            echo "ERROR: RECEIVE_BOOT_COMPLETED permission missing from APK"
+            exit 1
+          fi
           COUNT=$(grep -c "android.permission" permissions.txt || true)
-          if [ "$COUNT" -ne 2 ]; then
-            echo "ERROR: expected 2 permissions (INTERNET, SYSTEM_ALERT_WINDOW), found $COUNT"
+          if [ "$COUNT" -ne 6 ]; then
+            echo "ERROR: expected 6 permissions (INTERNET, SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED), found $COUNT"
             exit 1
           fi
           if ! "$AAPT" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "android.intent.category.HOME"; then
@@ -89,7 +105,7 @@ jobs:
         run: |
           gh release view "v${VERSION}" > /dev/null 2>&1 || \
             gh release create "v${VERSION}" --target main --title "Obsidian Core v${VERSION}" \
-              --notes "Obsidian Core v${VERSION}. HOME-capable Android launcher: Aztec-style command ring with real time, date, battery percent and battery temperature, three modes (BAY, FORGE, HOME) with their own pinned grid and dock, a real app drawer (search, category chips, A to Z sections, A to Z jump strip), app search with math and unit conversion, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. New in v0.4.0: a floating MCP dot over any app. Green means the MCP link is on, gray means it is off. Tap the dot to flip the link (it opens nothing); long-press for the MCP Vault. Drag to move it; the place is remembered. It writes the same MCP link value as the vault switch, so the dot, the vault and the home chip always agree. The dot needs the Display over other apps permission; the vault has a button that opens that setting, and without it the launcher works as before. The vault also has a Floating button on/off switch. Debug-signed APK (new debug key: uninstall older versions first if the install is refused). It does not change your home screen by itself: install it, then pick it as Home yourself. Permissions: INTERNET and Display over other apps. No ads, no analytics, no paid services, no fake data."
+              --notes "Obsidian Core v${VERSION}. HOME-capable Android launcher: Aztec-style command ring with real time, date, battery percent and battery temperature, three modes (BAY, FORGE, HOME) with their own pinned grid and dock, a real app drawer (search, category chips, A to Z sections, A to Z jump strip), app search with math and unit conversion, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. New in v0.5.0: background MCP listening. A foreground service keeps polling the MCP row about every 4 seconds while you use other apps, with a quiet persistent notification (Obsidian Core MCP is listening). It starts when the launcher runs and the MCP master and link are on, stops when either is switched off, and starts again after a reboot only if it was on before. The vault has a Background listening switch (app still listens while open when off) and a line about the notification, with a one-time notification permission request on Android 13+. Request prompts still appear while you are in another app (Allow once / Always allow / Deny). The floating MCP dot is unchanged. Debug-signed APK (new debug key: uninstall older versions first if the install is refused). It does not change your home screen by itself: install it, then pick it as Home yourself. Permissions: INTERNET, Display over other apps, foreground service (data sync), notifications and start at boot. No ads, no analytics, no paid services, no fake data."
 
       - name: Attach APK to release
         env:
