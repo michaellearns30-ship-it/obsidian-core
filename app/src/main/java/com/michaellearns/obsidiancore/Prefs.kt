@@ -3,6 +3,11 @@ package com.michaellearns.obsidiancore
 import android.content.Context
 import android.content.SharedPreferences
 import com.michaellearns.obsidiancore.core.AppCategory
+import com.michaellearns.obsidiancore.core.Backup
+import com.michaellearns.obsidiancore.core.BackupSnapshot
+import com.michaellearns.obsidiancore.core.FloatingBackup
+import com.michaellearns.obsidiancore.core.ModeLists
+import com.michaellearns.obsidiancore.core.VaultBackup
 import com.michaellearns.obsidiancore.core.BuffyHands
 import com.michaellearns.obsidiancore.core.McpDot
 import com.michaellearns.obsidiancore.core.McpPoll
@@ -278,6 +283,72 @@ class Prefs(context: Context) {
     fun bridgeError(): String = sp.getString("bridgeError", "") ?: ""
     fun setBridgeError(message: String) {
         sp.edit().putString("bridgeError", message).apply()
+    }
+
+    // ---- backup and restore (v0.7.0) ----
+
+    /** Every setting Mike can change, ready to export. Notes and the MCP token are not included. */
+    fun backupSnapshot(): BackupSnapshot = BackupSnapshot(
+        currentMode = mode(),
+        modes = Mode.values().associateWith { ModeLists(pinned(it), dock(it)) },
+        categories = categories(),
+        vault = VaultBackup(
+            master = mcpMaster(),
+            link = mcpLink(),
+            toolAllowed = ToolCatalog.tools.associate { it.id to toolAllowed(it.id) },
+            toolPermissions = ToolCatalog.tools.associate {
+                it.id to (permission(it.id) ?: ToolPermission.BLOCKED)
+            },
+            pauseAllUntil = pauseAllUntil().coerceAtLeast(0L),
+            pauses = ToolCatalog.tools.mapNotNull { id ->
+                val until = pauseUntil(id)
+                if (until > 0L) id to until else null
+            }.toMap()
+        ),
+        floating = FloatingBackup(enabled = dotEnabled(), x = dotX(), y = dotY()),
+        backgroundOn = backgroundOn(),
+        handsOn = handsOn()
+    )
+
+    /** Replace every backed-up setting with the snapshot. Notes, log and bridge status stay. */
+    fun applyBackup(snapshot: BackupSnapshot) {
+        val e = sp.edit()
+        e.putString("mode", snapshot.currentMode.name)
+        for (m in Mode.values()) {
+            val ml = snapshot.modes[m] ?: ModeLists(emptyList(), emptyList())
+            e.putString("pins_${m.name}", jsonList(ml.pins.distinct().take(MAX_GRID)))
+            e.putString("dock_${m.name}", jsonList(ml.dock.distinct().take(MAX_DOCK)))
+        }
+        for (key in sp.all.keys) {
+            if (key.startsWith("cat_")) e.remove(key)
+        }
+        for ((pkg, cat) in snapshot.categories) e.putString("cat_$pkg", cat.id)
+
+        e.putBoolean("mcp_master", snapshot.vault.master)
+        e.putBoolean(McpDot.LINK_KEY, snapshot.vault.link)
+        e.remove("pause_all")
+        if (snapshot.vault.pauseAllUntil > 0L) e.putLong("pause_all", snapshot.vault.pauseAllUntil)
+        for (spec in ToolCatalog.tools) {
+            e.putBoolean("vault_allow_${spec.id}", snapshot.vault.toolAllowed[spec.id] ?: true)
+            val perm = snapshot.vault.toolPermissions[spec.id] ?: spec.defaultPermission
+            e.putString("tool_${spec.id}", perm.name)
+            e.remove("pause_${spec.id}")
+            val until = snapshot.vault.pauses[spec.id] ?: 0L
+            if (until > 0L) e.putLong("pause_${spec.id}", until)
+        }
+
+        e.putBoolean(McpDot.ENABLED_KEY, snapshot.floating.enabled)
+        e.putInt(McpDot.X_KEY, snapshot.floating.x)
+        e.putInt(McpDot.Y_KEY, snapshot.floating.y)
+        e.putBoolean(McpPoll.BG_KEY, snapshot.backgroundOn)
+        e.putBoolean(BuffyHands.SWITCH_KEY, snapshot.handsOn)
+        e.apply()
+    }
+
+    private fun jsonList(list: List<String>): String {
+        val arr = JSONArray()
+        for (v in list) arr.put(v)
+        return arr.toString()
     }
 
     private fun readList(key: String): List<String> {
