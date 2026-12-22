@@ -1,0 +1,96 @@
+name: Build Obsidian Core APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: obsidian-core-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Ensure Android platform 35
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Check APK and prepare files
+        run: |
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          echo "== APK permissions =="
+          "$AAPT" dump permissions "$APK" | tee permissions.txt
+          echo "== APK badging =="
+          "$AAPT" dump badging "$APK" | grep -E "package:|launchable-activity" | tee -a permissions.txt
+          if ! grep -q "android.permission.INTERNET" permissions.txt; then
+            echo "ERROR: INTERNET permission missing from APK"
+            exit 1
+          fi
+          COUNT=$(grep -c "android.permission" permissions.txt || true)
+          if [ "$COUNT" -ne 1 ]; then
+            echo "ERROR: expected 1 permission (INTERNET), found $COUNT"
+            exit 1
+          fi
+          if ! "$AAPT" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "android.intent.category.HOME"; then
+            echo "ERROR: HOME category missing from manifest"
+            exit 1
+          fi
+          VERSION=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p out
+          cp "$APK" "out/obsidian-core-v${VERSION}-debug.apk"
+          cd out
+          sha256sum "obsidian-core-v${VERSION}-debug.apk" > "obsidian-core-v${VERSION}-debug.apk.sha256"
+          cat "obsidian-core-v${VERSION}-debug.apk.sha256"
+          ls -l
+          cat permissions.txt >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-core-v${{ env.VERSION }}-debug
+          path: out/*
+          if-no-files-found: error
+
+      - name: Ensure release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v${VERSION}" > /dev/null 2>&1 || \
+            gh release create "v${VERSION}" --target main --title "Obsidian Core v${VERSION}" \
+              --notes "Obsidian Core v${VERSION}: first real version. A HOME-capable Android launcher with three modes (BAY, FORGE, HOME), an obsidian ring hero with real time, date, battery percent and battery temperature, app search with math and unit conversion, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. Debug-signed APK. It does not change your home screen by itself: install it, then pick it as Home yourself. Permissions: INTERNET only. No ads, no analytics, no paid services."
+
+      - name: Attach APK to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "v${VERSION}" \
+            "out/obsidian-core-v${VERSION}-debug.apk" \
+            "out/obsidian-core-v${VERSION}-debug.apk.sha256" --clobber
