@@ -19,6 +19,13 @@ data class VaultBackup(
 /** The floating MCP dot on/off and its saved place. */
 data class FloatingBackup(val enabled: Boolean, val x: Int, val y: Int)
 
+/** The hidden apps and the salted PIN hash + salt. The PIN digits are never stored. */
+data class HiddenBackup(
+    val apps: Set<String> = emptySet(),
+    val pinHash: String = "",
+    val pinSalt: String = ""
+)
+
 /** Everything a backup file holds. */
 data class BackupSnapshot(
     val currentMode: Mode,
@@ -28,7 +35,8 @@ data class BackupSnapshot(
     val floating: FloatingBackup,
     val backgroundOn: Boolean,
     val handsOn: Boolean,
-    val gestures: Map<GestureTrigger, GestureAction> = emptyMap()
+    val gestures: Map<GestureTrigger, GestureAction> = emptyMap(),
+    val hidden: HiddenBackup = HiddenBackup()
 )
 
 /** What the restore message counts. */
@@ -42,7 +50,7 @@ data class BackupCounts(val modes: Int, val pins: Int, val categories: Int)
 data class BackupRead(val snapshot: BackupSnapshot?, val skipped: List<String>)
 
 /**
- * Backup and restore (v0.7.0, gestures added in v0.8.0): pure JSON rules, no Android code.
+ * Backup and restore (v0.7.0): pure JSON rules, no Android code.
  *
  * Export writes one JSON object with every setting Mike can change. Import
  * checks the file is an Obsidian Core backup with a version field, applies
@@ -58,7 +66,7 @@ object Backup {
 
     private val SETTINGS_KEYS = setOf(
         "currentMode", "modes", "categories", "vault",
-        "floatingButton", "backgroundListening", "buffyHands", "gestures"
+        "floatingButton", "backgroundListening", "buffyHands", "gestures", "hidden"
     )
     private val VAULT_KEYS = setOf(
         "master", "link", "toolAllowed", "toolPermissions", "pauseAllUntil", "pauses"
@@ -144,6 +152,12 @@ object Backup {
             g.put(t.key, Gestures.encode(snapshot.gestures[t]))
         }
         s.put("gestures", g)
+
+        val h = JSONObject()
+        h.put("apps", JSONArray(snapshot.hidden.apps.sorted()))
+        h.put("pinHash", snapshot.hidden.pinHash)
+        h.put("pinSalt", snapshot.hidden.pinSalt)
+        s.put("hidden", h)
         root.put("settings", s)
         return root
     }
@@ -292,6 +306,44 @@ object Backup {
             }
         }
 
+        // hidden apps and PIN record (missing in a v0.8.0 backup: nothing hidden, no PIN, nothing skipped)
+        var hiddenOut = HiddenBackup()
+        val hObj = s.optJSONObject("hidden")
+        if (s.has("hidden") && hObj == null) skipped.add("hidden")
+        if (hObj != null) {
+            for (k in hObj.keys()) {
+                if (k != "apps" && k != "pinHash" && k != "pinSalt") skipped.add("hidden.$k")
+            }
+            val hiddenAppsOut = LinkedHashSet<String>()
+            val appsArr = hObj.optJSONArray("apps")
+            if (hObj.has("apps") && appsArr == null) skipped.add("hidden.apps")
+            if (appsArr != null) {
+                for (i in 0 until appsArr.length()) {
+                    val v = appsArr.opt(i)
+                    if (v is String && v.isNotBlank()) hiddenAppsOut.add(v.trim()) else skipped.add("hidden.apps")
+                }
+            }
+            var pinHash = ""
+            var pinSalt = ""
+            val rawHash = hObj.opt("pinHash")
+            val rawSalt = hObj.opt("pinSalt")
+            if (hObj.has("pinHash") && rawHash !is String) skipped.add("hidden.pinHash")
+            if (hObj.has("pinSalt") && rawSalt !is String) skipped.add("hidden.pinSalt")
+            val hashText = if (rawHash is String) rawHash.trim() else ""
+            val saltText = if (rawSalt is String) rawSalt.trim() else ""
+            if (hashText.isNotEmpty() || saltText.isNotEmpty()) {
+                val rec = PinRecord(hashText, saltText)
+                if (Hidden.validRecord(rec)) {
+                    pinHash = hashText
+                    pinSalt = saltText
+                } else {
+                    if (hashText.isNotEmpty()) skipped.add("hidden.pinHash")
+                    if (saltText.isNotEmpty()) skipped.add("hidden.pinSalt")
+                }
+            }
+            hiddenOut = HiddenBackup(hiddenAppsOut, pinHash, pinSalt)
+        }
+
         val snapshot = BackupSnapshot(
             currentMode = currentMode,
             modes = modesOut,
@@ -300,7 +352,8 @@ object Backup {
             floating = floating,
             backgroundOn = backgroundOn,
             handsOn = handsOn,
-            gestures = gesturesOut
+            gestures = gesturesOut,
+            hidden = hiddenOut
         )
         return BackupRead(snapshot, skipped.distinct())
     }
