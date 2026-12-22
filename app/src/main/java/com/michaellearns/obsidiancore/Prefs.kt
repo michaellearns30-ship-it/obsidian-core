@@ -3,6 +3,7 @@ package com.michaellearns.obsidiancore
 import android.content.Context
 import android.content.SharedPreferences
 import com.michaellearns.obsidiancore.core.AppCategory
+import com.michaellearns.obsidiancore.core.BuffyHands
 import com.michaellearns.obsidiancore.core.McpDot
 import com.michaellearns.obsidiancore.core.McpPoll
 import com.michaellearns.obsidiancore.core.Mode
@@ -83,6 +84,12 @@ class Prefs(context: Context) {
     fun notifAsked(): Boolean = sp.getBoolean(McpPoll.NOTIF_ASKED_KEY, false)
     fun setNotifAsked(asked: Boolean) {
         sp.edit().putBoolean(McpPoll.NOTIF_ASKED_KEY, asked).apply()
+    }
+
+    // ---- Buffy Hands (v0.6.0), default off ----
+    fun handsOn(): Boolean = sp.getBoolean(BuffyHands.SWITCH_KEY, false)
+    fun setHandsOn(on: Boolean) {
+        sp.edit().putBoolean(BuffyHands.SWITCH_KEY, on).apply()
     }
 
     fun toolAllowed(toolId: String): Boolean = sp.getBoolean("vault_allow_$toolId", true)
