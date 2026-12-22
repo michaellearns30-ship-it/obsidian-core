@@ -222,6 +222,7 @@ class HiddenAppsActivity : Activity() {
             emptyList()
         }
         val apps = HiddenApps.listed(installed, hidden)
+        val look = prefs.iconSize()
         if (apps.isEmpty()) {
             val none = Ui.text(
                 this,
@@ -242,11 +243,11 @@ class HiddenAppsActivity : Activity() {
             val iv = ImageView(this)
             val icon = Apps.icon(this, app.pkg)
             if (icon != null) iv.setImageDrawable(icon) else iv.setImageResource(android.R.drawable.sym_def_app_icon)
-            row.addView(iv, LinearLayout.LayoutParams(dp(38), dp(38)))
+            row.addView(iv, LinearLayout.LayoutParams(dp(look.hiddenIconDp), dp(look.hiddenIconDp)))
 
             val names = LinearLayout(this)
             names.orientation = LinearLayout.VERTICAL
-            val label = Ui.text(this, app.label, 15f, Ui.TEXT)
+            val label = Ui.text(this, app.label, look.hiddenLabelSp, Ui.TEXT)
             label.maxLines = 1
             label.ellipsize = TextUtils.TruncateAt.END
             names.addView(label)

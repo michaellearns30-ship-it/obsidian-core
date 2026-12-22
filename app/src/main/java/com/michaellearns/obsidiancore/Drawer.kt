@@ -26,6 +26,7 @@ import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.AppInfo
 import com.michaellearns.obsidiancore.core.DrawerIndex
 import com.michaellearns.obsidiancore.core.HiddenApps
+import com.michaellearns.obsidiancore.core.IconSize
 import java.util.Locale
 
 /**
@@ -221,6 +222,7 @@ class Drawer(
         }
 
         val pinned = prefs.pinned(prefs.mode())
+        val size = prefs.iconSize()
         for (sec in secs) {
             // Crimson section tag + etched divider line
             val head = LinearLayout(host)
@@ -249,7 +251,7 @@ class Drawer(
                 val lp = GridLayout.LayoutParams()
                 lp.width = cellW
                 lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                grid.addView(makeCell(app, cellW, app.pkg in pinned), lp)
+                grid.addView(makeCell(app, cellW, app.pkg in pinned, size), lp)
             }
             list.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -279,7 +281,7 @@ class Drawer(
         }
     }
 
-    private fun makeCell(app: AppInfo, cellW: Int, pinned: Boolean): LinearLayout {
+    private fun makeCell(app: AppInfo, cellW: Int, pinned: Boolean, size: IconSize): LinearLayout {
         val cell = LinearLayout(host)
         cell.orientation = LinearLayout.VERTICAL
         cell.gravity = Gravity.CENTER_HORIZONTAL
@@ -288,7 +290,7 @@ class Drawer(
         val iv = ImageView(host)
         val icon = Apps.icon(host, app.pkg)
         if (icon != null) iv.setImageDrawable(icon) else iv.setImageResource(android.R.drawable.sym_def_app_icon)
-        cell.addView(iv, LinearLayout.LayoutParams(dp(44), dp(44)))
+        cell.addView(iv, LinearLayout.LayoutParams(dp(size.drawerIconDp), dp(size.drawerIconDp)))
 
         if (pinned) {
             // Small crimson dot marks an app pinned in the current mode.
@@ -299,7 +301,7 @@ class Drawer(
             cell.addView(dot, dlp)
         }
 
-        val label = Ui.text(host, app.label, 10.5f, Ui.TEXT)
+        val label = Ui.text(host, app.label, size.drawerLabelSp, Ui.TEXT)
         label.gravity = Gravity.CENTER
         label.maxLines = 1
         label.ellipsize = TextUtils.TruncateAt.END

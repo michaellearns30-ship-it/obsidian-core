@@ -61,7 +61,8 @@ class BackupTest {
             apps = setOf("com.termux", "com.spotify.music"),
             pinHash = "a".repeat(64),
             pinSalt = "b".repeat(32)
-        )
+        ),
+        iconSize = IconSize.BIGGER
     )
 
     private fun json(snapshot: BackupSnapshot = fullSnapshot()): String =
