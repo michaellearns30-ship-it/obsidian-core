@@ -3,6 +3,7 @@ package com.michaellearns.obsidiancore
 import android.content.Context
 import android.content.SharedPreferences
 import com.michaellearns.obsidiancore.core.AppCategory
+import com.michaellearns.obsidiancore.core.McpDot
 import com.michaellearns.obsidiancore.core.Mode
 import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.ToolPermission
@@ -49,9 +50,28 @@ class Prefs(context: Context) {
         sp.edit().putBoolean("mcp_master", on).apply()
     }
 
-    fun mcpLink(): Boolean = sp.getBoolean("mcp_link", true)
+    // One value for the vault switch, the home chip and the floating dot.
+    fun mcpLink(): Boolean = sp.getBoolean(McpDot.LINK_KEY, true)
     fun setMcpLink(on: Boolean) {
-        sp.edit().putBoolean("mcp_link", on).apply()
+        sp.edit().putBoolean(McpDot.LINK_KEY, on).apply()
+    }
+    fun toggleMcpLink(): Boolean = McpDot.toggleLink({ mcpLink() }, { setMcpLink(it) })
+
+    // ---- floating MCP dot (v0.4.0) ----
+    fun dotEnabled(): Boolean = sp.getBoolean(McpDot.ENABLED_KEY, true)
+    fun setDotEnabled(on: Boolean) {
+        sp.edit().putBoolean(McpDot.ENABLED_KEY, on).apply()
+    }
+    fun dotX(): Int = sp.getInt(McpDot.X_KEY, -1)
+    fun dotY(): Int = sp.getInt(McpDot.Y_KEY, -1)
+    fun setDotPosition(x: Int, y: Int) {
+        sp.edit().putInt(McpDot.X_KEY, x).putInt(McpDot.Y_KEY, y).apply()
+    }
+    fun registerListener(l: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.registerOnSharedPreferenceChangeListener(l)
+    }
+    fun unregisterListener(l: SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.unregisterOnSharedPreferenceChangeListener(l)
     }
 
     fun toolAllowed(toolId: String): Boolean = sp.getBoolean("vault_allow_$toolId", true)
