@@ -122,7 +122,7 @@ jobs:
         run: |
           gh release view "v${VERSION}" > /dev/null 2>&1 || \
             gh release create "v${VERSION}" --target main --title "Obsidian Core v${VERSION}" \
-              --notes "Obsidian Core v${VERSION}: first real version. A HOME-capable Android launcher with three modes (BAY, FORGE, HOME), an obsidian ring hero with real time, date, battery percent and battery temperature, app search with math and unit conversion, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. Debug-signed APK. It does not change your home screen by itself: install it, then pick it as Home yourself. Permissions: INTERNET only. No ads, no analytics, no paid services."
+              --notes "Obsidian Core v${VERSION}. HOME-capable Android launcher: Aztec-style command ring with real time, date, battery percent and battery temperature, three modes (BAY, FORGE, HOME) with their own pinned grid and dock, a real app drawer (search, category chips, A to Z sections, A to Z jump strip), app search with math and unit conversion, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. Debug-signed APK. It does not change your home screen by itself: install it, then pick it as Home yourself. Permissions: INTERNET only. No ads, no analytics, no paid services, no fake data."
 
       - name: Attach APK to release
         env:
