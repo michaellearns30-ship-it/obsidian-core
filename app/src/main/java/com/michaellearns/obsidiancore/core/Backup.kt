@@ -27,7 +27,8 @@ data class BackupSnapshot(
     val vault: VaultBackup,
     val floating: FloatingBackup,
     val backgroundOn: Boolean,
-    val handsOn: Boolean
+    val handsOn: Boolean,
+    val gestures: Map<GestureTrigger, GestureAction> = emptyMap()
 )
 
 /** What the restore message counts. */
@@ -41,7 +42,7 @@ data class BackupCounts(val modes: Int, val pins: Int, val categories: Int)
 data class BackupRead(val snapshot: BackupSnapshot?, val skipped: List<String>)
 
 /**
- * Backup and restore (v0.7.0): pure JSON rules, no Android code.
+ * Backup and restore (v0.7.0, gestures added in v0.8.0): pure JSON rules, no Android code.
  *
  * Export writes one JSON object with every setting Mike can change. Import
  * checks the file is an Obsidian Core backup with a version field, applies
@@ -57,7 +58,7 @@ object Backup {
 
     private val SETTINGS_KEYS = setOf(
         "currentMode", "modes", "categories", "vault",
-        "floatingButton", "backgroundListening", "buffyHands"
+        "floatingButton", "backgroundListening", "buffyHands", "gestures"
     )
     private val VAULT_KEYS = setOf(
         "master", "link", "toolAllowed", "toolPermissions", "pauseAllUntil", "pauses"
@@ -137,6 +138,12 @@ object Backup {
 
         s.put("backgroundListening", snapshot.backgroundOn)
         s.put("buffyHands", snapshot.handsOn)
+
+        val g = JSONObject()
+        for (t in GestureTrigger.values()) {
+            g.put(t.key, Gestures.encode(snapshot.gestures[t]))
+        }
+        s.put("gestures", g)
         root.put("settings", s)
         return root
     }
@@ -265,6 +272,26 @@ object Backup {
             if (b != null) handsOn = b else skipped.add("buffyHands")
         }
 
+        // gestures (missing in a v0.7.0 backup: keep the Off defaults, nothing skipped)
+        val gesturesOut = LinkedHashMap<GestureTrigger, GestureAction>()
+        val gObj = s.optJSONObject("gestures")
+        if (s.has("gestures") && gObj == null) skipped.add("gestures")
+        if (gObj != null) {
+            val knownTriggers = GestureTrigger.values().map { it.key }.toSet()
+            for (k in gObj.keys()) if (k !in knownTriggers) skipped.add("gestures.$k")
+            for (t in GestureTrigger.values()) {
+                if (!gObj.has(t.key)) continue
+                val raw = gObj.opt(t.key)
+                if (raw !is String) {
+                    skipped.add("gestures.${t.key}")
+                    continue
+                }
+                if (raw.isBlank()) continue
+                val action = Gestures.decode(raw)
+                if (action != null) gesturesOut[t] = action else skipped.add("gestures.${t.key}")
+            }
+        }
+
         val snapshot = BackupSnapshot(
             currentMode = currentMode,
             modes = modesOut,
@@ -272,7 +299,8 @@ object Backup {
             vault = vault,
             floating = floating,
             backgroundOn = backgroundOn,
-            handsOn = handsOn
+            handsOn = handsOn,
+            gestures = gesturesOut
         )
         return BackupRead(snapshot, skipped.distinct())
     }
