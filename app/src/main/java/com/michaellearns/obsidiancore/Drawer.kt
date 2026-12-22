@@ -25,6 +25,7 @@ import android.widget.TextView
 import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.AppInfo
 import com.michaellearns.obsidiancore.core.DrawerIndex
+import com.michaellearns.obsidiancore.core.HiddenApps
 import java.util.Locale
 
 /**
@@ -174,7 +175,7 @@ class Drawer(
     }
 
     fun open() {
-        apps = Apps.load(host)
+        apps = HiddenApps.filter(Apps.load(host), prefs.hiddenApps())
         query = ""
         category = null
         input.setText("")

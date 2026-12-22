@@ -56,6 +56,11 @@ class BackupTest {
         gestures = mapOf(
             GestureTrigger.DOUBLE_TAP to GestureAction(GestureKind.OPEN_APP, "com.brave.browser"),
             GestureTrigger.TWO_FINGER_UP to GestureAction(GestureKind.OPEN_SEARCH)
+        ),
+        hidden = HiddenBackup(
+            apps = setOf("com.termux", "com.spotify.music"),
+            pinHash = "a".repeat(64),
+            pinSalt = "b".repeat(32)
         )
     )
 
