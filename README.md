@@ -9,7 +9,7 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.8.0 has
+## What v0.9.0 has
 
 ### Look
 
@@ -157,7 +157,7 @@ as Deny).
 
 ### Settings
 
-Settings (gear button on the command bar) has five parts:
+Settings (gear button on the command bar) has six parts:
 
 1. **MCP tools**: each tool has a three-state switch.
    - **Allowed**: the AI can run it without asking.
@@ -170,11 +170,23 @@ Settings (gear button on the command bar) has five parts:
 2. **Recent tool requests**: a log of the last 40 requests and results (time, tool,
    args, status, result text).
 3. **Gestures**: three rows, one picker each (see Home screen gestures below).
-4. **Backup**: EXPORT BACKUP and IMPORT BACKUP buttons (see Backup and restore below).
-5. **MCP bridge**: row id, table, base URL, token, last poll and last error.
+4. **Hidden apps**: PIN buttons, the hidden list button, and a searchable app list with a checkbox each (see Hidden apps with a PIN below).
+5. **Backup**: EXPORT BACKUP and IMPORT BACKUP buttons (see Backup and restore below).
+6. **MCP bridge**: row id, table, base URL, token, last poll and last error.
 
 Defaults: `launcher_status` and `read_notes` are Allowed; `set_mode`,
 `launch_app`, `open_url` and `write_note` are Ask me. Nothing is Blocked by default.
+
+### Hidden apps with a PIN (v0.9.0)
+
+The Settings screen has a **HIDDEN APPS** section. This hides apps from this launcher and asks for a PIN before the hidden list opens. **It is not encryption and not a system app lock.** Other apps and Android Settings still show the app.
+
+- **CHOOSE HIDDEN APPS**: a searchable list of installed apps with a checkbox each (`[x]` means hidden). Checked apps disappear from the app drawer, search results, the home grid and dock, and the app picker used by gestures. They open only from the hidden list. A gesture set to a hidden app shows "That app is hidden. Open it from the hidden list." Pins and categories are kept; the app shows again when you uncheck it.
+- **SET PIN**: 4 to 8 digits, typed twice. Only a salted hash (PBKDF2 with HMAC-SHA256) and its salt are stored in `Prefs`, never the digits. No outside library is used.
+- **CHANGE PIN** and **REMOVE PIN** ask for the current PIN first. Removing the PIN keeps apps hidden; the hidden list opens freely again.
+- **OPEN HIDDEN APPS** opens the hidden list. With a PIN set it shows a numeric pad first. A wrong PIN shows "Wrong PIN." After five wrong tries in a row there is a short wait (5 s, then 10 s, 20 s, 40 s, and 60 s at most). It is never a permanent lockout, and a correct PIN resets the tries. With no PIN set the list opens without a prompt and says "No PIN set. Anyone can open this list." Tapping an app opens it and leaves the list.
+
+The hidden app list and the salted PIN hash + salt are part of the backup export and import under `settings.hidden`. An old backup without hidden settings restores normally with nothing hidden and nothing skipped. A bad PIN hash or salt in a file is skipped and named (`hidden.pinHash`, `hidden.pinSalt`); the hidden app list still restores. No new permission.
 
 ### Home screen gestures (v0.8.0)
 
@@ -194,7 +206,7 @@ Choices are stored on the phone in `Prefs` (`gesture_double_tap`, `gesture_two_f
 
 The Settings screen has a **BACKUP** section with two buttons. A status line under them says what happened last.
 
-- **EXPORT BACKUP** opens the phone's own save picker (`ACTION_CREATE_DOCUMENT`). Pick Drive, Downloads or any folder. The launcher writes one JSON file named `obsidian-core-backup-YYYYMMDD-HHmm.json`. The file holds: the app version, current mode, the three modes with their pinned apps and dock apps, app categories, all MCP vault settings (master, link, per-tool checkbox and setting, active pauses), the floating button on/off and its saved position, background listening on/off, and Buffy Hands on/off. It does **not** hold the MCP token. Notes are **not** included, and the file says so in its `notes` part.
+- **EXPORT BACKUP** opens the phone's own save picker (`ACTION_CREATE_DOCUMENT`). Pick Drive, Downloads or any folder. The launcher writes one JSON file named `obsidian-core-backup-YYYYMMDD-HHmm.json`. The file holds: the app version, current mode, the three modes with their pinned apps and dock apps, app categories, all MCP vault settings (master, link, per-tool checkbox and setting, active pauses), the floating button on/off and its saved position, background listening on/off, Buffy Hands on/off, gestures, and hidden apps with the salted PIN hash and its salt. It does **not** hold the MCP token or the PIN digits. Notes are **not** included, and the file says so in its `notes` part.
 - **IMPORT BACKUP** opens the phone's own open picker (`ACTION_OPEN_DOCUMENT`). It checks the file is an Obsidian Core backup with a version field. Then it asks one question: **"This replaces your current settings. Continue?"** On Continue it applies every known setting, syncs the dot and background services to the restored switches, and shows **"Restored 3 modes, 27 pins, 12 categories, vault settings."** (pins counts grid pins plus dock apps). If the file has unknown keys, unknown tool ids or a wrong value type, those parts are skipped and named after the count, for example `Skipped unknown settings: futureSetting.` Nothing crashes.
 - On a bad, empty or foreign file it shows **"That file is not an Obsidian Core backup."** and changes nothing.
 - No new permission, no paid service; the phone's own picker and storage access are used.
@@ -223,8 +235,8 @@ DNS or Alert Slider control.
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.8.0-debug.apk`.
-   This build uses a new debug key. If the install is refused, uninstall v0.7.0
+   and tap `obsidian-core-v0.9.0-debug.apk`.
+   This build uses a new debug key. If the install is refused, uninstall v0.8.0
    first (export your settings from Settings > BACKUP before you uninstall). After this build, export your settings from Settings > BACKUP before
    every future uninstall, then import them after the new build installs. Uninstalling clears the vault settings and the dot's saved place.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
@@ -366,7 +378,7 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.8.0)
+## Tested and not tested (v0.9.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
@@ -418,6 +430,22 @@ Tested on GitHub Actions (JVM unit tests, no phone):
   restores with no skipped names and keeps the Off defaults; unknown gesture keys
   and bad action values are skipped and named while good ones restore; the file
   has no MCP token.
+- Hidden apps and PIN logic: right PIN passes and wrong PIN fails; 4 and 8
+  digits accepted; short (3), long (9), blank, text and spaced PINs refused; salt
+  differs each time and the hash differs with it; same PIN and salt gives the same
+  hash; only a hash and a salt are in the record, not the digits; a bad record
+  (empty, wrong length, not hex, wrong salt, mismatched hash) is refused; the wait
+  is 0 for fewer than five wrong tries, then 5, 10, 20, 40 and 60 s, never shrinks
+  and never passes one minute; wrong tries lock after the fifth and grow with time;
+  hidden apps are filtered from the drawer list, drawer search, search results and
+  the gesture app picker and are not found for launch; the hidden list shows only
+  hidden installed apps, A to Z; nothing hidden keeps every app visible; backup
+  round trip with hidden apps and the PIN hash; the file has plain `hidden.apps`,
+  `pinHash` and `pinSalt` and never the PIN digits; an old v0.8.0 backup without
+  hidden settings restores with nothing hidden and nothing skipped; a bad PIN
+  hash, missing salt or text hash is skipped and named while hidden apps restore;
+  an unknown hidden key, a non-list `apps` or a bad `apps` entry is skipped; a
+  non-object `hidden` is skipped; the file has no MCP token.
 - Debug APK builds and the manifest has the `HOME` category, exactly six
   permissions (`INTERNET`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`),
@@ -477,5 +505,17 @@ Not tested on a phone in v0.8.0:
   Settings, link).
 - Backup export and import on a phone (still not phone-tested); Buffy Hands real
   tap, swipe, typing, keys and pointer ring (still not phone-tested).
+
+Not tested on a phone in v0.9.0:
+- The HIDDEN APPS section on screen: the searchable list, the checkboxes, the Set
+  PIN / Change PIN / Remove PIN dialogs, and the hint lines.
+- The PIN pad on the hidden list: typing digits, backspace, OK, the wrong PIN
+  message, the wait after five wrong tries, and that the wait counts down and ends.
+- Real hiding on the phone: that a hidden app is gone from the drawer, search,
+  the home grid and dock, and the gesture app picker, and that it opens only from
+  the hidden list and leaves the list after launch.
+- That a backup exported on the phone carries hidden apps and the PIN hash, and
+  that importing it on the phone restores them and the PIN still works.
+- The v0.8.0 gesture touch behaviour on the real screen (still not phone-tested).
 
 Mike should check those on the OnePlus 12 and report anything that fails.
