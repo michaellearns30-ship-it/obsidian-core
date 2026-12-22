@@ -16,7 +16,7 @@ object ToolCatalog {
         ),
         ToolSpec(
             id = "set_mode",
-            title = "Switch mode",
+            title = "Set mode",
             summary = "Switch the launcher to BAY, FORGE or HOME.",
             args = "mode: BAY | FORGE | HOME",
             defaultPermission = ToolPermission.ASK
@@ -30,14 +30,14 @@ object ToolCatalog {
         ),
         ToolSpec(
             id = "open_url",
-            title = "Open a web link",
+            title = "Open a link",
             summary = "Open an http or https link in the default browser.",
             args = "url: http or https link",
             defaultPermission = ToolPermission.ASK
         ),
         ToolSpec(
             id = "write_note",
-            title = "Save a note",
+            title = "Write a note",
             summary = "Save a short text note in the launcher's notes list.",
             args = "text: note text",
             defaultPermission = ToolPermission.ASK

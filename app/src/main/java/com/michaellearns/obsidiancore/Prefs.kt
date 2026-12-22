@@ -43,6 +43,66 @@ class Prefs(context: Context) {
     fun allPermissions(): Map<String, ToolPermission> =
         ToolCatalog.tools.associate { it.id to (permission(it.id) ?: ToolPermission.BLOCKED) }
 
+    // ---- MCP permissions vault (v0.3.0) ----
+    fun mcpMaster(): Boolean = sp.getBoolean("mcp_master", true)
+    fun setMcpMaster(on: Boolean) {
+        sp.edit().putBoolean("mcp_master", on).apply()
+    }
+
+    fun mcpLink(): Boolean = sp.getBoolean("mcp_link", true)
+    fun setMcpLink(on: Boolean) {
+        sp.edit().putBoolean("mcp_link", on).apply()
+    }
+
+    fun toolAllowed(toolId: String): Boolean = sp.getBoolean("vault_allow_$toolId", true)
+    fun setToolAllowed(toolId: String, on: Boolean) {
+        sp.edit().putBoolean("vault_allow_$toolId", on).apply()
+    }
+
+    fun pauseUntil(toolId: String): Long = sp.getLong("pause_$toolId", 0L)
+    fun setPauseUntil(toolId: String, until: Long) {
+        val e = sp.edit()
+        if (until <= 0L) e.remove("pause_$toolId") else e.putLong("pause_$toolId", until)
+        e.apply()
+    }
+
+    fun pauseAllUntil(): Long = sp.getLong("pause_all", 0L)
+    fun setPauseAllUntil(until: Long) {
+        val e = sp.edit()
+        if (until <= 0L) e.remove("pause_all") else e.putLong("pause_all", until)
+        e.apply()
+    }
+
+    /**
+     * A pause that has run out never silently re-allows a tool.
+     * Clear the old pause and turn the tool setting to Ask (keep Blocked tools blocked).
+     */
+    fun expirePauses(now: Long) {
+        val e = sp.edit()
+        var changed = false
+        val all = sp.getLong("pause_all", 0L)
+        if (all > 0L && all <= now) {
+            e.remove("pause_all")
+            for (spec in ToolCatalog.tools) {
+                if (permission(spec.id) != ToolPermission.BLOCKED) {
+                    e.putString("tool_${spec.id}", ToolPermission.ASK.name)
+                }
+            }
+            changed = true
+        }
+        for (spec in ToolCatalog.tools) {
+            val p = sp.getLong("pause_${spec.id}", 0L)
+            if (p > 0L && p <= now) {
+                e.remove("pause_${spec.id}")
+                if (permission(spec.id) != ToolPermission.BLOCKED) {
+                    e.putString("tool_${spec.id}", ToolPermission.ASK.name)
+                }
+                changed = true
+            }
+        }
+        if (changed) e.apply()
+    }
+
     // ---- pinned apps per mode ----
     fun pinned(mode: Mode): List<String> = readList("pins_${mode.name}")
     fun dock(mode: Mode): List<String> = readList("dock_${mode.name}")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.view.View
 import android.widget.TextView
 
 object Ui {
@@ -12,6 +13,7 @@ object Ui {
     val SLATE_LIGHT = Color.parseColor("#1F1F25")
     val STROKE = Color.parseColor("#3A3A44")
     val CRIMSON = Color.parseColor("#9E2A2B")
+    val CRIMSON_BRIGHT = Color.parseColor("#C13B3C")
     val NUMERAL = Color.parseColor("#FFF6E6")
     val TEXT = Color.parseColor("#E8E1D4")
     val MUTED = Color.parseColor("#9A9488")

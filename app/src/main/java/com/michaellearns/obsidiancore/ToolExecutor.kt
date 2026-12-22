@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 data class ToolResult(val status: String, val text: String, val data: JSONObject?)
@@ -48,12 +49,23 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         val b = readBattery()
         val perms = JSONObject()
         val parts = ArrayList<String>()
+        val nowMs = System.currentTimeMillis()
+        val master = prefs.mcpMaster()
+        val link = prefs.mcpLink()
         for (spec in ToolCatalog.tools) {
             val p = prefs.permission(spec.id) ?: ToolPermission.BLOCKED
-            perms.put(spec.id, p.name.lowercase())
-            parts.add("${spec.id}=${p.name.lowercase()}")
+            val state = when {
+                !master -> "blocked"
+                prefs.pauseAllUntil() > nowMs || prefs.pauseUntil(spec.id) > nowMs -> "paused"
+                !prefs.toolAllowed(spec.id) || p == ToolPermission.BLOCKED -> "blocked"
+                else -> p.name.lowercase()
+            }
+            perms.put(spec.id, state)
+            parts.add("${spec.id}=$state")
         }
         val data = JSONObject()
+        data.put("mcpMaster", master)
+        data.put("mcpLink", link)
         data.put("mode", prefs.mode().name)
         data.put("batteryPct", b.pct)
         data.put("charging", b.charging)
