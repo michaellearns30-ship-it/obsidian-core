@@ -2,12 +2,14 @@ package com.michaellearns.obsidiancore
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +36,7 @@ import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.AppInfo
 import com.michaellearns.obsidiancore.core.AppSearch
 import com.michaellearns.obsidiancore.core.MathEval
+import com.michaellearns.obsidiancore.core.McpPoll
 import com.michaellearns.obsidiancore.core.Mode
 import com.michaellearns.obsidiancore.core.RemoteCommand
 import com.michaellearns.obsidiancore.core.ToolCatalog
@@ -65,6 +68,16 @@ class MainActivity : Activity(), BridgeHost {
     private var runner: BridgeRunner? = null
     private var polling = false
     private var searchOpen = false
+    private var bridgeReceiverOn = false
+
+    private val bridgeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == McpPollService.ACTION_CHANGED) {
+                applyMode()
+                refreshHero()
+            }
+        }
+    }
 
     private val pollTask = object : Runnable {
         override fun run() {
@@ -97,15 +110,26 @@ class MainActivity : Activity(), BridgeHost {
     override fun onStart() {
         super.onStart()
         Foreground.enter()
-        startPolling()
         // Start the floating MCP dot when the overlay permission is granted.
         McpDotService.sync(this)
+        // Background listening runs in a foreground service when allowed.
+        McpPollService.sync(this)
+        if (McpPoll.shouldRun(prefs.mcpMaster(), prefs.mcpLink(), prefs.backgroundOn())) {
+            // The service polls now. No second poll loop in this screen.
+            stopPolling()
+        } else {
+            // Background listening is off: poll only while this screen is open.
+            startPolling()
+        }
+        registerBridgeReceiver()
         handler.post(clockTask)
     }
 
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(clockTask)
+        unregisterBridgeReceiver()
+        stopPolling()
         Foreground.leave()
     }
 
@@ -573,6 +597,31 @@ class MainActivity : Activity(), BridgeHost {
 
     private fun openVault() {
         startActivity(Intent(this, VaultActivity::class.java))
+    }
+
+    private fun registerBridgeReceiver() {
+        if (bridgeReceiverOn) return
+        try {
+            val f = IntentFilter(McpPollService.ACTION_CHANGED)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(bridgeReceiver, f, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(bridgeReceiver, f)
+            }
+            bridgeReceiverOn = true
+        } catch (e: Exception) {
+            // ignore
+        }
+    }
+
+    private fun unregisterBridgeReceiver() {
+        if (!bridgeReceiverOn) return
+        bridgeReceiverOn = false
+        try {
+            unregisterReceiver(bridgeReceiver)
+        } catch (e: Exception) {
+            // ignore
+        }
     }
 
     private fun refreshMcpChip() {
