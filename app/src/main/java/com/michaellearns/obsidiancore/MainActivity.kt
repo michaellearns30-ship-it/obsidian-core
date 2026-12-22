@@ -30,6 +30,7 @@ import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
+import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.AppInfo
 import com.michaellearns.obsidiancore.core.AppSearch
 import com.michaellearns.obsidiancore.core.MathEval
@@ -51,6 +52,7 @@ class MainActivity : Activity(), BridgeHost {
     private lateinit var searchOverlay: FrameLayout
     private lateinit var searchInput: EditText
     private lateinit var resultsContainer: LinearLayout
+    private lateinit var drawer: Drawer
 
     private val modeButtons = HashMap<Mode, TextView>()
     private var appsList: List<AppInfo> = emptyList()
@@ -116,7 +118,9 @@ class MainActivity : Activity(), BridgeHost {
     }
 
     override fun onBackPressed() {
-        if (searchOpen) {
+        if (::drawer.isInitialized && drawer.isOpen) {
+            drawer.close()
+        } else if (searchOpen) {
             closeSearch()
         } else {
             @Suppress("DEPRECATION")
@@ -141,9 +145,11 @@ class MainActivity : Activity(), BridgeHost {
         column.orientation = LinearLayout.VERTICAL
         column.setBackgroundColor(Ui.BLACK)
 
+        // Hero ring
         ring = RingView(this)
         column.addView(ring, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Mode strip
         val strip = LinearLayout(this)
         strip.orientation = LinearLayout.HORIZONTAL
         strip.gravity = Gravity.CENTER
@@ -162,9 +168,25 @@ class MainActivity : Activity(), BridgeHost {
         }
         column.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Drawer handle: tap it, or swipe up on the home screen, to open the app drawer.
+        val drawerHandle = LinearLayout(this)
+        drawerHandle.orientation = LinearLayout.VERTICAL
+        drawerHandle.gravity = Gravity.CENTER_HORIZONTAL
+        drawerHandle.setPadding(0, dp(6), 0, dp(2))
+        drawerHandle.setOnClickListener { drawer.open() }
+        val handlePill = View(this)
+        handlePill.background = Ui.rounded(this, Ui.STROKE, 0, 3)
+        drawerHandle.addView(handlePill, LinearLayout.LayoutParams(dp(40), dp(5)))
+        val handleLabel = Ui.text(this, "APPS  ▲", 10f, Ui.MUTED, true)
+        handleLabel.letterSpacing = 0.14f
+        handleLabel.setPadding(0, dp(4), 0, 0)
+        drawerHandle.addView(handleLabel)
+        column.addView(drawerHandle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         // Space pushes the icons and dock to the lower half (one-hand reach)
         column.addView(Space(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        // Bottom area
         val bottom = LinearLayout(this)
         bottom.orientation = LinearLayout.VERTICAL
         bottom.setPadding(dp(12), 0, dp(12), dp(8))
@@ -174,6 +196,7 @@ class MainActivity : Activity(), BridgeHost {
         hintText.setPadding(dp(8), dp(2), dp(8), dp(6))
         bottom.addView(hintText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Pinned grid (up to 12, 4 columns)
         gridContainer = GridLayout(this)
         gridContainer.columnCount = GRID_COLUMNS
         val gridScroll = ScrollView(this)
@@ -181,24 +204,26 @@ class MainActivity : Activity(), BridgeHost {
         gridScroll.addView(gridContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bottom.addView(gridScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(GRID_HEIGHT_DP)))
 
+        // Dock (up to 5)
         dockContainer = LinearLayout(this)
         dockContainer.orientation = LinearLayout.HORIZONTAL
         dockContainer.gravity = Gravity.CENTER
         dockContainer.setPadding(0, dp(4), 0, dp(6))
         bottom.addView(dockContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Command bar row
         val barRow = LinearLayout(this)
         barRow.orientation = LinearLayout.HORIZONTAL
         barRow.gravity = Gravity.CENTER_VERTICAL
 
-        val commandBar = Ui.text(this, "Search apps  \u00b7  math  \u00b7  conversions", 14f, Ui.TEXT)
+        val commandBar = Ui.text(this, "Search apps  ·  math  ·  conversions", 14f, Ui.TEXT)
         commandBar.gravity = Gravity.CENTER_VERTICAL
         commandBar.setPadding(dp(16), 0, dp(16), 0)
         commandBar.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
         commandBar.setOnClickListener { openSearch() }
         barRow.addView(commandBar, LinearLayout.LayoutParams(0, dp(52), 1f))
 
-        val settingsBtn = Ui.text(this, "\u2699", 20f, Ui.NUMERAL, true)
+        val settingsBtn = Ui.text(this, "⚙", 20f, Ui.NUMERAL, true)
         settingsBtn.gravity = Gravity.CENTER
         settingsBtn.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
         settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
@@ -211,7 +236,7 @@ class MainActivity : Activity(), BridgeHost {
 
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Swipe left or right on the home screen to change mode
+        // Swipe left or right on the home screen to change mode. Swipe up to open the drawer.
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
@@ -223,12 +248,19 @@ class MainActivity : Activity(), BridgeHost {
                     setMode(if (dx < 0) cur.next() else cur.previous())
                     return true
                 }
+                if (dy < -dp(64) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
+                    drawer.open()
+                    return true
+                }
                 return false
             }
         })
         column.setOnTouchListener { _, event -> detector.onTouchEvent(event) }
 
         root.addView(buildSearchOverlay(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        drawer = Drawer(this, prefs, { app -> openApp(app) }, { app -> pinDialog(app) })
+        root.addView(drawer.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         setContentView(root)
         Foreground.onAllHidden = { stopPolling() }
@@ -405,12 +437,32 @@ class MainActivity : Activity(), BridgeHost {
                 refreshPinned()
             }
         }
+        val currentCat = prefs.category(app.pkg)
+        labels.add("Category: ${currentCat?.label ?: "None"}  (change)")
+        actions.add { categoryDialog(app) }
         labels.add("Cancel")
 
         AlertDialog.Builder(this)
             .setTitle(app.label)
             .setItems(labels.toTypedArray()) { _, which ->
                 if (which < actions.size) actions[which].invoke()
+            }
+            .show()
+    }
+
+    private fun categoryDialog(app: AppInfo) {
+        val cats = ArrayList<AppCategory?>()
+        cats.add(null)
+        cats.addAll(AppCategory.values().toList())
+        val labels = cats.map { it?.label ?: "None" }.toTypedArray()
+        var checked = cats.indexOf(prefs.category(app.pkg))
+        if (checked < 0) checked = 0
+        AlertDialog.Builder(this)
+            .setTitle("Category for ${app.label}")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                prefs.setCategory(app.pkg, cats[which])
+                dialog.dismiss()
+                if (::drawer.isInitialized) drawer.refresh()
             }
             .show()
     }
@@ -518,7 +570,7 @@ class MainActivity : Activity(), BridgeHost {
                 }
                 val tenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
                 if (tenths != Int.MIN_VALUE && tenths > -1000) {
-                    tempText = String.format(Locale.US, "TEMP %.1f\u00b0C", tenths / 10.0)
+                    tempText = String.format(Locale.US, "TEMP %.1f°C", tenths / 10.0)
                 }
             }
         } catch (e: Exception) {
