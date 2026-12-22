@@ -1,0 +1,223 @@
+# Obsidian Core
+
+Mike's own Android launcher (working name, easy to rename later) with its own MCP tools.
+Package id: `com.michaellearns.obsidiancore`. Kotlin, plain Android Views, no AndroidX,
+no ads, no analytics, no paid APIs. Free build on GitHub Actions.
+
+- Download the latest APK from the Releases page:
+  `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
+- It does **not** change your home screen by itself. It is a normal HOME-capable app.
+  Pick it as Home yourself when you are ready (steps below).
+
+## What v0.1.0 has
+
+### Look
+
+- True black AMOLED background (`#000000`), obsidian slate cards (`#141418`),
+  muted crimson (`#9E2A2B`) only for active/selected states.
+- Hero ring at the top: dark gothic Aztec-calendar-style ring. The numerals on the
+  ring are warm white (`#FFF8EC` time, `#F1E7D6` date, `#EADFCC` battery and
+  temperature) and are the brightest thing on the ring.
+- Real data only: real time, real date (`MON 21 DEC`), real battery % (with `CHG`
+  when charging) and real battery temperature in °C from `BatteryManager`.
+  CPU % is **not** shown: a normal app cannot read it reliably. Temperature shown is
+  battery temperature, not air temperature.
+
+### Home screen
+
+- Mode strip with three modes: **BAY**, **FORGE**, **HOME**. Tap a mode or swipe
+  left/right anywhere on the home screen to switch. Each mode has its own pinned
+  grid (up to 12 apps) and its own dock (up to 5 apps).
+- Icons and dock sit in the lower half for one-hand use.
+- Command bar opens search: type an app name or package id, or type math
+  (`2+3*4`, `(5+5)/2`, `2^8`) or a conversion (`10 km to mi`, `20 c to f`,
+  `1 gb to mb`, `1.5 h to min`). No AI query yet (later pass).
+- With empty search you see all installed apps. Tap to open. Long-press any app
+  to pin it to the current mode's grid or dock. Long-press a pinned icon to
+  remove it.
+- Pinned apps are chosen by you; the launcher never pins or changes anything by itself.
+
+### Settings
+
+Settings (gear button on the command bar) has three parts:
+
+1. **MCP tools**: each tool has a three-state switch.
+   - **Allowed**: the AI can run it without asking.
+   - **Ask me**: the tool is off until the AI asks. The phone shows a prompt with
+     the tool name and what it wants to do. You tap **Allow once**, **Always allow**
+     or **Deny**. The answer goes back as the tool result.
+   - **Blocked**: refused every time, no prompt.
+   - Any tool not in the list is refused. Any command with a wrong or missing
+     token is refused.
+2. **Recent tool requests**: a log of the last 40 requests and results (time, tool,
+   args, status, result text).
+3. **MCP bridge**: row id, table, base URL, token, last poll and last error.
+
+Defaults: `launcher_status` and `read_notes` are Allowed; `set_mode`,
+`launch_app`, `open_url` and `write_note` are Ask me. Nothing is Blocked by default.
+
+### Permissions
+
+Only `INTERNET`, needed for polling the MCP row. No notification reading, SMS,
+files, contacts, screen capture, force-stop, private DNS or Alert Slider control.
+
+## Install on the OnePlus 12 (phone only)
+
+1. On the phone, open
+   `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
+   and tap `obsidian-core-v0.1.0-debug.apk`.
+2. If Android asks, allow your browser (Brave) to install unknown apps.
+3. Open the APK and install. Keep your current launcher.
+4. To try it as Home: press Home, choose **Obsidian Core** in the launcher picker
+   and tap **Always** (Android Settings > Apps > Default apps > Home app also works).
+   Your old launcher stays installed; switch back any time in the same setting.
+
+## MCP bridge (cloud, no port or tunnel)
+
+The app polls one row in the existing Supabase project. Same pattern as Blend Mobile's MCP.
+
+- Project URL: `https://tlkvwteyhlplrnszjhqv.supabase.co`
+- Table: `public.workshop_ledger`
+- Row id: `obsidian-core-room`
+- Publishable key: `sb_publishable_rqTZkbcMU_wDP2Gx3bAlGA_93DZvSr8`
+- Shared token: `oc-7f3a9c2e1b6d4f80` (kept in row `data.token` and inside the app;
+  every command must carry `"token": "oc-7f3a9c2e1b6d4f80"`)
+- Poll interval: every 4 seconds while an Obsidian Core screen is visible. Polling
+  stops when the app goes to the background (and when the screen is off).
+
+### Row shape
+
+The table has columns `id` (text, primary key), `version` (int), `data` (jsonb),
+`updated_at` (timestamptz). The app reads and writes `data` and bumps `version`.
+
+```json
+{
+  "id": "obsidian-core-room",
+  "version": 1,
+  "data": {
+    "page": { "clientId": "page-xxxxxxxxxxxx", "connectedAt": 1790000000000, "lastSeen": 1790000004000 },
+    "room": "obsidian-core-room",
+    "token": "oc-7f3a9c2e1b6d4f80",
+    "commands": [
+      {
+        "id": "cmd-1790000000000-a1b2c3d4",
+        "command": "set_mode",
+        "args": { "mode": "FORGE" },
+        "token": "oc-7f3a9c2e1b6d4f80",
+        "from": "Buffy",
+        "status": "pending",
+        "ts": 1790000000000
+      }
+    ],
+    "createdAt": "2026-12-22T00:00:00.000Z",
+    "updatedAt": "2026-12-22T00:00:04.000Z"
+  }
+}
+```
+
+When the app finishes a command it writes back onto that command:
+
+```json
+{
+  "id": "cmd-1790000000000-a1b2c3d4",
+  "status": "done",
+  "doneAt": 1790000001200,
+  "result": {
+    "text": "Mode switched to FORGE.",
+    "status": "done",
+    "ts": 1790000001200,
+    "ms": 4,
+    "data": { "mode": "FORGE" }
+  }
+}
+```
+
+- `status` is `pending`, `done` or `error`. The app only reads `pending` commands.
+- `result.status` is `done`, `error`, `denied` or `refused`.
+  - `error`: the tool ran but failed (for example app not found).
+  - `refused` (command `status: "error"`): wrong or missing token, unknown tool,
+    or the tool is Blocked. No prompt.
+  - `denied` (command `status: "done"`): Mike tapped Deny.
+- The app keeps at most 30 commands in the row (oldest are dropped).
+- Writes use `PATCH ...?id=eq.obsidian-core-room&version=eq.<version>` with
+  `Prefer: return=representation`; on a version clash the app re-reads and retries.
+- The app creates the row itself if it is missing, using the same shape.
+
+### MCP server side (Buffy)
+
+To call a tool, read the row with the publishable key, add a command object to
+`data.commands` (with a unique `id`, `command`, `args`, `token`, `from`,
+`status: "pending"`, `ts`), bump `version`, and `PATCH` the row. Then poll the row
+until that command's `status` is not `pending`, and read `result.text` /
+`result.status` / `result.data`.
+
+Example REST calls (key = publishable key):
+
+```sh
+# read the row
+curl "https://tlkvwteyhlplrnszjhqv.supabase.co/rest/v1/workshop_ledger?id=eq.obsidian-core-room&select=*" \
+  -H "apikey: sb_publishable_rqTZkbcMU_wDP2Gx3bAlGA_93DZvSr8" \
+  -H "Authorization: Bearer sb_publishable_rqTZkbcMU_wDP2Gx3bAlGA_93DZvSr8"
+
+# write a command (send the whole data object with the new command added and version+1)
+curl -X PATCH "https://tlkvwteyhlplrnszjhqv.supabase.co/rest/v1/workshop_ledger?id=eq.obsidian-core-room&version=eq.1" \
+  -H "apikey: sb_publishable_rqTZkbcMU_wDP2Gx3bAlGA_93DZvSr8" \
+  -H "Authorization: Bearer sb_publishable_rqTZkbcMU_wDP2Gx3bAlGA_93DZvSr8" \
+  -H "Content-Type: application/json" \
+  -H "Prefer: return=representation" \
+  -d '{"version":2,"data":{ "...full data...": "with the new pending command in commands" }}'
+```
+
+### Exact tool list and args (v1)
+
+| Tool | Args | Default | What it does |
+| --- | --- | --- | --- |
+| `launcher_status` | none | Allowed | Returns `mode`, `batteryPct`, `charging`, `batteryTempC`, `time`, `date`, `tools` (each tool's setting). |
+| `set_mode` | `mode`: `BAY` or `FORGE` or `HOME` | Ask me | Switches the launcher mode. |
+| `launch_app` | `name`: app name or package id (keys `name`, `package`, `app` or `id` accepted) | Ask me | Opens an installed app the launcher can see. Not found returns an error that says so. |
+| `open_url` | `url`: http or https link | Ask me | Opens the link in the default browser. Other schemes are refused. |
+| `write_note` | `text`: short note text (key `note` accepted) | Ask me | Saves a note in the launcher's local notes list. |
+| `read_notes` | none | Allowed | Lists the saved notes; `data.notes` is a list of `{ "text", "at" }`. |
+
+`read_notes` is the companion of `write_note` (item 5 of the spec). These six are
+the whole list for v1. Out of scope for now: notification reading, SMS, files,
+contacts, screen capture, force-stop, private DNS, Alert Slider.
+
+Notes are kept in the app's private storage on the phone, not in the cloud.
+Tool settings, pinned apps, dock and the log are also stored on the phone only.
+
+## Build
+
+Needs JDK 17 and Android SDK platform 35, build-tools 35.0.0. Gradle 8.7 (installed
+by `gradle/actions/setup-gradle` in CI), AGP 8.6.1, Kotlin 2.0.21, minSdk 26,
+targetSdk 35. Only test dependencies are JUnit 4 and org.json (JVM test only).
+
+```sh
+gradle testDebugUnitTest
+gradle assembleDebug
+```
+
+GitHub Actions (`.github/workflows/release.yml`) runs both jobs on push to `main`,
+then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifact
+and attaches them to the GitHub Release for that version. The APK is debug-signed.
+Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
+
+## Tested and not tested (v0.1.0)
+
+Tested on GitHub Actions (JVM unit tests, no phone):
+- Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
+  refuses even for Allowed tools, unknown tool refuses, Allow once / Always allow /
+  Deny answers, only Always allow persists.
+- Row codec: row shape, pending parsing, missing token, missing args, apply result,
+  command cap, full server-to-app round trip.
+- Math and unit conversions, app search and launch matching, tool catalog contents.
+- Debug APK builds and the manifest has the `HOME` category and only the
+  `INTERNET` permission.
+
+Not tested on a phone:
+- Install and Home picker on the OnePlus 12 / OxygenOS (Android 15).
+- The real ring rendering, swipe, pinning, dialogs and battery temperature readout.
+- Live polling against the Supabase row from the phone, including the Ask dialog.
+- Brave opening links and launching real apps by name.
+
+Mike should test those on the OnePlus 12 and report anything that fails.
