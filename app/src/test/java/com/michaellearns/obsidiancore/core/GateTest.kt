@@ -67,7 +67,7 @@ class GateTest {
         assertEquals(Mode.HOME, Mode.FORGE.next())
         assertEquals(Mode.BAY, Mode.HOME.next())
         assertEquals(Mode.HOME, Mode.BAY.previous())
-        assertEquals(Mode.BAY, Mode.HOME.previous())
+        assertEquals(Mode.FORGE, Mode.HOME.previous())
         assertEquals(Mode.FORGE, Mode.parse(" forge "))
         assertEquals(null, Mode.parse("sleep"))
     }
