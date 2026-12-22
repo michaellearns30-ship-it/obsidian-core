@@ -57,7 +57,7 @@ jobs:
             echo "ERROR: SYSTEM_ALERT_WINDOW permission missing from APK"
             exit 1
           fi
-          if ! grep -q "android.permission.FOREGROUND_SERVICE\"" permissions.txt; then
+          if ! grep -q "android.permission.FOREGROUND_SERVICE" permissions.txt; then
             echo "ERROR: FOREGROUND_SERVICE permission missing from APK"
             exit 1
           fi
