@@ -49,8 +49,9 @@ class DrawerIndexTest {
     @Test
     fun tagsUseFirstLetterOrHash() {
         assertEquals("T", DrawerIndex.tagFor("Termux"))
-        assertEquals("3", DrawerIndex.tagFor("3D Viewer"))
         assertEquals("A", DrawerIndex.tagFor("  ai chat"))
+        assertEquals("#", DrawerIndex.tagFor("3D Viewer"))
+        assertEquals("#", DrawerIndex.tagFor("7 Zip"))
         assertEquals("#", DrawerIndex.tagFor(""))
         assertEquals("#", DrawerIndex.tagFor("!!! "))
     }
@@ -59,10 +60,9 @@ class DrawerIndexTest {
     fun sectionsGroupByLetterWithHashLast() {
         val extra = apps + AppInfo("!!! bomb", "com.bomb")
         val secs = DrawerIndex.sections(DrawerIndex.visible(extra, cats, "", null))
-        assertEquals(listOf("3", "A", "B", "C", "T", "Z", "#"), secs.map { it.tag })
+        assertEquals(listOf("A", "B", "C", "T", "Z", "#"), secs.map { it.tag })
         assertEquals(listOf("Brave", "Buffy Drawer"), secs.first { it.tag == "B" }.apps.map { it.label })
-        assertEquals(listOf("3D Viewer"), secs.first { it.tag == "3" }.apps.map { it.label })
-        assertEquals(listOf("!!! bomb"), secs.last().apps.map { it.label })
+        assertEquals(listOf("!!! bomb", "3D Viewer"), secs.last().apps.map { it.label })
     }
 
     @Test
