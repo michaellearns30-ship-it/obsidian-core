@@ -9,7 +9,7 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.6.0 has
+## What v0.7.0 has
 
 ### Look
 
@@ -157,7 +157,7 @@ as Deny).
 
 ### Settings
 
-Settings (gear button on the command bar) has three parts:
+Settings (gear button on the command bar) has four parts:
 
 1. **MCP tools**: each tool has a three-state switch.
    - **Allowed**: the AI can run it without asking.
@@ -169,10 +169,20 @@ Settings (gear button on the command bar) has three parts:
      token is refused.
 2. **Recent tool requests**: a log of the last 40 requests and results (time, tool,
    args, status, result text).
-3. **MCP bridge**: row id, table, base URL, token, last poll and last error.
+3. **Backup**: EXPORT BACKUP and IMPORT BACKUP buttons (see Backup and restore below).
+4. **MCP bridge**: row id, table, base URL, token, last poll and last error.
 
 Defaults: `launcher_status` and `read_notes` are Allowed; `set_mode`,
 `launch_app`, `open_url` and `write_note` are Ask me. Nothing is Blocked by default.
+
+### Backup and restore (v0.7.0)
+
+The Settings screen has a **BACKUP** section with two buttons. A status line under them says what happened last.
+
+- **EXPORT BACKUP** opens the phone's own save picker (`ACTION_CREATE_DOCUMENT`). Pick Drive, Downloads or any folder. The launcher writes one JSON file named `obsidian-core-backup-YYYYMMDD-HHmm.json`. The file holds: the app version, current mode, the three modes with their pinned apps and dock apps, app categories, all MCP vault settings (master, link, per-tool checkbox and setting, active pauses), the floating button on/off and its saved position, background listening on/off, and Buffy Hands on/off. It does **not** hold the MCP token. Notes are **not** included, and the file says so in its `notes` part.
+- **IMPORT BACKUP** opens the phone's own open picker (`ACTION_OPEN_DOCUMENT`). It checks the file is an Obsidian Core backup with a version field. Then it asks one question: **"This replaces your current settings. Continue?"** On Continue it applies every known setting, syncs the dot and background services to the restored switches, and shows **"Restored 3 modes, 27 pins, 12 categories, vault settings."** (pins counts grid pins plus dock apps). If the file has unknown keys, unknown tool ids or a wrong value type, those parts are skipped and named after the count, for example `Skipped unknown settings: futureSetting.` Nothing crashes.
+- On a bad, empty or foreign file it shows **"That file is not an Obsidian Core backup."** and changes nothing.
+- No new permission, no paid service; the phone's own picker and storage access are used.
 
 ### Permissions
 
@@ -198,9 +208,10 @@ DNS or Alert Slider control.
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.6.0-debug.apk`.
-   This build uses a new debug key. If the install is refused, uninstall v0.5.0
-   first. Uninstalling clears the vault settings and the dot's saved place.
+   and tap `obsidian-core-v0.7.0-debug.apk`.
+   This build uses a new debug key. If the install is refused, uninstall v0.6.0
+   first. After this build, export your settings from Settings > BACKUP before
+   every future uninstall, then import them after the new build installs.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
 3. Open the APK and install. Keep your current launcher.
 4. To try it as Home: press Home, choose **Obsidian Core** in the launcher picker
@@ -318,11 +329,15 @@ curl -X PATCH "https://tlkvwteyhlplrnszjhqv.supabase.co/rest/v1/workshop_ledger?
 `read_notes` is the companion of `write_note` (item 5 of the spec). These six are
 the v1 list. v0.6.0 adds the six Buffy Hands tools (`bh_tap`, `bh_swipe`, `bh_type`,
 `bh_key`, `bh_pointer`, `bh_screen`) with the same gate and the Buffy Hands switch
-plus accessibility service check. Out of scope for now: notification reading, SMS,
-files, contacts, screen capture, force-stop, private DNS, Alert Slider.
+plus accessibility service check. v0.7.0 adds backup and restore in Settings
+(export and import one JSON file with the phone's own file picker). Out of scope
+for now: notification reading, SMS, files, contacts, screen capture, force-stop,
+private DNS, Alert Slider.
 
 Notes are kept in the app's private storage on the phone, not in the cloud.
 Tool settings, pinned apps, dock and the log are also stored on the phone only.
+Backup files are written where Mike chooses in the phone's file picker, and notes
+are not included in them.
 
 ## Build
 
@@ -340,7 +355,7 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.6.0)
+## Tested and not tested (v0.7.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
@@ -374,6 +389,14 @@ Tested on GitHub Actions (JVM unit tests, no phone):
   `Denied:` and the tool id; an expired pause asks again; a bad token denies first;
   key names parse; swipe duration defaults and clamps; points must be inside the
   screen.
+- Backup and restore logic: a full round trip (export, read back, every value the
+  same); the file has the app id, backup flag, version, app version and time; the
+  file never contains the MCP token or notes, and says notes are not included; the
+  restore message counts modes, pins and categories; a bad, foreign, empty or
+  blank file is rejected; a missing, zero or text version is rejected; an unknown
+  setting key is skipped and named while known settings still restore; unknown
+  tool ids, an unknown permission and wrong value types are skipped; a newer file
+  version still restores known settings; a minimal file uses defaults.
 - Debug APK builds and the manifest has the `HOME` category, exactly six
   permissions (`INTERNET`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`),
@@ -411,5 +434,14 @@ Not tested on a phone in v0.6.0:
 - The real tap, swipe, typing (ACTION_SET_TEXT), key actions and pointer ring on a phone.
   These need a real screen and a real accessibility connection, so they cannot be tested here.
 - The vault Buffy Hands section and the hands tool lines in the vault list.
+
+Not tested on a phone in v0.7.0:
+- The BACKUP section on screen: the export and import buttons, the phone file
+  picker, saving to Drive or Downloads, and the confirm dialog.
+- A real export file written to storage and read back from the picker.
+- That a restored backup really changes the modes, pins, categories, vault
+  switches and services on the phone.
+- The v0.6.0 Buffy Hands service and its tools (still not phone-tested); the real
+  tap, swipe, typing, key actions and pointer ring.
 
 Mike should check those on the OnePlus 12 and report anything that fails.
