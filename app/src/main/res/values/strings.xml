@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Obsidian Core</string>
+    <string name="accessibility_label">Obsidian Core Buffy Hands</string>
+    <string name="accessibility_summary">Buffy Hands: tap, swipe, type and press keys for MCP calls</string>
+    <string name="accessibility_description">Lets Buffy Hands MCP tools tap, swipe, type text, press keys and show a small pointer ring on screen. It does nothing until it is turned on here and the Buffy Hands switch is on in the MCP Vault.</string>
 </resources>
