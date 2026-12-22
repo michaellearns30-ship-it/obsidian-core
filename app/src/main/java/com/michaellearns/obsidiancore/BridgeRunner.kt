@@ -1,5 +1,6 @@
 package com.michaellearns.obsidiancore
 
+import com.michaellearns.obsidiancore.core.BuffyHands
 import com.michaellearns.obsidiancore.core.Gate
 import com.michaellearns.obsidiancore.core.GateDecision
 import com.michaellearns.obsidiancore.core.McpVault
@@ -88,19 +89,21 @@ class BridgeRunner(
             val spec = ToolCatalog.find(cmd.command)
             val tokenOk = cmd.token != null && cmd.token == RowCodec.ROOM_TOKEN
             val permission = if (spec != null) prefs.permission(cmd.command) else null
-            val check = McpVault.check(
-                cmd.command,
-                checkNow,
-                VaultState(
-                    masterOn = prefs.mcpMaster(),
-                    linkOn = prefs.mcpLink(),
-                    toolAllowed = prefs.toolAllowed(cmd.command),
-                    toolPausedUntil = prefs.pauseUntil(cmd.command),
-                    allPausedUntil = prefs.pauseAllUntil(),
-                    permission = permission,
-                    tokenOk = tokenOk
-                )
+            val state = VaultState(
+                masterOn = prefs.mcpMaster(),
+                linkOn = prefs.mcpLink(),
+                toolAllowed = prefs.toolAllowed(cmd.command),
+                toolPausedUntil = prefs.pauseUntil(cmd.command),
+                allPausedUntil = prefs.pauseAllUntil(),
+                permission = permission,
+                tokenOk = tokenOk
             )
+            val check = if (BuffyHands.isHandsTool(cmd.command)) {
+                // Same vault gate, then the Buffy Hands switch and accessibility service.
+                BuffyHands.check(cmd.command, checkNow, prefs.handsOn(), BuffyHandsService.isEnabled(), state)
+            } else {
+                McpVault.check(cmd.command, checkNow, state)
+            }
 
             when (check.decision) {
                 VaultDecision.RUN -> {
@@ -163,9 +166,21 @@ class BridgeRunner(
         val commandStatus: String
         val result: JSONObject
         if (gate is GateDecision.Run) {
-            val (status, res) = runTool(cmd)
-            commandStatus = status
-            result = res
+            // Re-check Buffy Hands in case the switch or service changed while the prompt was open.
+            val handsErr = if (BuffyHands.isHandsTool(cmd.command)) {
+                BuffyHands.availabilityError(cmd.command, prefs.handsOn(), BuffyHandsService.isEnabled())
+            } else {
+                null
+            }
+            if (handsErr != null) {
+                commandStatus = "error"
+                result = RowCodec.makeResult("denied", handsErr, null, now, 0)
+                prefs.addLog(LogEntry(started, cmd.command, argsSummary(cmd.args), "denied", handsErr, cmd.from))
+            } else {
+                val (status, res) = runTool(cmd)
+                commandStatus = status
+                result = res
+            }
         } else {
             val reason = (gate as GateDecision.Refuse).reason
             commandStatus = "done"
