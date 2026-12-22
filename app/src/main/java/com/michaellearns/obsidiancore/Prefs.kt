@@ -10,6 +10,8 @@ import com.michaellearns.obsidiancore.core.GestureAction
 import com.michaellearns.obsidiancore.core.GestureTrigger
 import com.michaellearns.obsidiancore.core.Gestures
 import com.michaellearns.obsidiancore.core.Hidden
+import com.michaellearns.obsidiancore.core.Folder
+import com.michaellearns.obsidiancore.core.Folders
 import com.michaellearns.obsidiancore.core.IconSize
 import com.michaellearns.obsidiancore.core.Look
 import com.michaellearns.obsidiancore.core.HiddenBackup
@@ -368,6 +370,42 @@ class Prefs(context: Context) {
         sp.edit().putString(Look.KEY, size.id).apply()
     }
 
+    // ---- folders (v0.11.0) ----
+
+    /** Folders stored as one JSON list of name and package names. Bad data reads as no folders. */
+    fun folders(): List<Folder> {
+        val raw = sp.getString("folders", null) ?: return emptyList()
+        val out = ArrayList<Folder>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = Folders.cleanName(o.optString("name", "")) ?: continue
+                val appsArr = o.optJSONArray("apps") ?: continue
+                val pkgs = ArrayList<String>()
+                for (j in 0 until appsArr.length()) {
+                    val v = appsArr.opt(j)
+                    if (v is String) pkgs.add(v)
+                }
+                if (out.size < Folders.MAX_FOLDERS) out.add(Folder(name, Folders.cleanApps(pkgs)))
+            }
+        } catch (e: Exception) {
+            // ignore broken data
+        }
+        return out
+    }
+
+    fun setFolders(list: List<Folder>) {
+        val arr = JSONArray()
+        for (folder in list.take(Folders.MAX_FOLDERS)) {
+            val o = JSONObject()
+            o.put("name", folder.name)
+            o.put("apps", JSONArray(Folders.cleanApps(folder.apps)))
+            arr.put(o)
+        }
+        sp.edit().putString("folders", arr.toString()).apply()
+    }
+
     // ---- backup and restore (v0.7.0) ----
 
     /** Every setting Mike can change, ready to export. Notes and the MCP token are not included. */
@@ -399,7 +437,8 @@ class Prefs(context: Context) {
             pinHash = pinRecord()?.hash ?: "",
             pinSalt = pinRecord()?.salt ?: ""
         ),
-        iconSize = iconSize()
+        iconSize = iconSize(),
+        folders = folders()
     )
 
     /** Replace every backed-up setting with the snapshot. Notes, log and bridge status stay. */
@@ -452,6 +491,17 @@ class Prefs(context: Context) {
             e.putString("pin_salt", hiddenRecord.salt)
         }
         e.putString(Look.KEY, snapshot.iconSize.id)
+        e.remove("folders")
+        if (snapshot.folders.isNotEmpty()) {
+            val arr = JSONArray()
+            for (folder in snapshot.folders.take(Folders.MAX_FOLDERS)) {
+                val o = JSONObject()
+                o.put("name", folder.name)
+                o.put("apps", JSONArray(Folders.cleanApps(folder.apps)))
+                arr.put(o)
+            }
+            e.putString("folders", arr.toString())
+        }
         e.apply()
     }
 
