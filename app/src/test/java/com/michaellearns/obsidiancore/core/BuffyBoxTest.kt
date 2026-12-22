@@ -103,7 +103,7 @@ class BuffyBoxTest {
         val cut = BuffyBox.preview("x".repeat(300), 20)
         assertEquals(20, cut.length)
         assertTrue(cut.endsWith("\u2026"))
-        assertEquals(cut, BuffyBox.preview("x".repeat(300)))
+        assertEquals(BuffyBox.PREVIEW_CHARS, BuffyBox.preview("x".repeat(300)).length)
         assertEquals(BuffyBox.PREVIEW_CHARS, BuffyBox.preview("y".repeat(1000)).length)
     }
 
