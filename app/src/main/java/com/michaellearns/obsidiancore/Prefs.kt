@@ -300,9 +300,9 @@ class Prefs(context: Context) {
                 it.id to (permission(it.id) ?: ToolPermission.BLOCKED)
             },
             pauseAllUntil = pauseAllUntil().coerceAtLeast(0L),
-            pauses = ToolCatalog.tools.mapNotNull { id ->
-                val until = pauseUntil(id)
-                if (until > 0L) id to until else null
+            pauses = ToolCatalog.tools.mapNotNull { spec ->
+                val until = pauseUntil(spec.id)
+                if (until > 0L) spec.id to until else null
             }.toMap()
         ),
         floating = FloatingBackup(enabled = dotEnabled(), x = dotX(), y = dotY()),
