@@ -53,16 +53,7 @@ class BuffyHandsService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        try {
-            val info = serviceInfo
-            if (info != null) {
-                info.canPerformGestures = true
-                info.canRetrieveWindowContent = true
-                serviceInfo = info
-            }
-        } catch (e: Exception) {
-            // XML config already sets both flags
-        }
+        // Gesture and window-content capabilities come from accessibility_service_config.xml.
         try {
             wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         } catch (e: Exception) {
