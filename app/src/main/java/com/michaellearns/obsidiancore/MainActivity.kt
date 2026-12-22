@@ -36,6 +36,7 @@ import com.michaellearns.obsidiancore.core.AppSearch
 import com.michaellearns.obsidiancore.core.MathEval
 import com.michaellearns.obsidiancore.core.Mode
 import com.michaellearns.obsidiancore.core.RemoteCommand
+import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.UserDecision
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -53,6 +54,7 @@ class MainActivity : Activity(), BridgeHost {
     private lateinit var searchInput: EditText
     private lateinit var resultsContainer: LinearLayout
     private lateinit var drawer: Drawer
+    private lateinit var mcpChip: TextView
 
     private val modeButtons = HashMap<Mode, TextView>()
     private var appsList: List<AppInfo> = emptyList()
@@ -109,6 +111,11 @@ class MainActivity : Activity(), BridgeHost {
         stopPolling()
         Foreground.onAllHidden = null
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshMcpChip()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -168,20 +175,34 @@ class MainActivity : Activity(), BridgeHost {
         }
         column.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Drawer handle: tap it, or swipe up on the home screen, to open the app drawer.
+        // Drawer handle (tap or swipe up) + small MCP status chip that opens the vault.
+        val handleRow = FrameLayout(this)
+        handleRow.setPadding(0, dp(6), dp(12), dp(2))
         val drawerHandle = LinearLayout(this)
         drawerHandle.orientation = LinearLayout.VERTICAL
         drawerHandle.gravity = Gravity.CENTER_HORIZONTAL
-        drawerHandle.setPadding(0, dp(6), 0, dp(2))
+        drawerHandle.setPadding(dp(12), 0, dp(12), 0)
         drawerHandle.setOnClickListener { drawer.open() }
         val handlePill = View(this)
         handlePill.background = Ui.rounded(this, Ui.STROKE, 0, 3)
         drawerHandle.addView(handlePill, LinearLayout.LayoutParams(dp(40), dp(5)))
-        val handleLabel = Ui.text(this, "APPS  ▲", 10f, Ui.MUTED, true)
+        val handleLabel = Ui.text(this, "APPS  \u25b2", 10f, Ui.MUTED, true)
         handleLabel.letterSpacing = 0.14f
         handleLabel.setPadding(0, dp(4), 0, 0)
         drawerHandle.addView(handleLabel)
-        column.addView(drawerHandle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val hlp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        hlp.gravity = Gravity.CENTER_HORIZONTAL
+        handleRow.addView(drawerHandle, hlp)
+
+        mcpChip = Ui.text(this, "MCP ON", 10f, Ui.TEXT, true)
+        mcpChip.letterSpacing = 0.08f
+        mcpChip.gravity = Gravity.CENTER
+        mcpChip.setPadding(dp(10), dp(6), dp(10), dp(6))
+        mcpChip.setOnClickListener { openVault() }
+        val chipLp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        chipLp.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        handleRow.addView(mcpChip, chipLp)
+        column.addView(handleRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // Space pushes the icons and dock to the lower half (one-hand reach)
         column.addView(Space(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -216,14 +237,14 @@ class MainActivity : Activity(), BridgeHost {
         barRow.orientation = LinearLayout.HORIZONTAL
         barRow.gravity = Gravity.CENTER_VERTICAL
 
-        val commandBar = Ui.text(this, "Search apps  ·  math  ·  conversions", 14f, Ui.TEXT)
+        val commandBar = Ui.text(this, "Search apps  \u00b7  math  \u00b7  conversions", 14f, Ui.TEXT)
         commandBar.gravity = Gravity.CENTER_VERTICAL
         commandBar.setPadding(dp(16), 0, dp(16), 0)
         commandBar.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
         commandBar.setOnClickListener { openSearch() }
         barRow.addView(commandBar, LinearLayout.LayoutParams(0, dp(52), 1f))
 
-        val settingsBtn = Ui.text(this, "⚙", 20f, Ui.NUMERAL, true)
+        val settingsBtn = Ui.text(this, "\u2699", 20f, Ui.NUMERAL, true)
         settingsBtn.gravity = Gravity.CENTER
         settingsBtn.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
         settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
@@ -236,7 +257,7 @@ class MainActivity : Activity(), BridgeHost {
 
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Swipe left or right on the home screen to change mode. Swipe up to open the drawer.
+        // Swipe left or right on the home screen to change mode
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
@@ -259,7 +280,7 @@ class MainActivity : Activity(), BridgeHost {
 
         root.addView(buildSearchOverlay(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        drawer = Drawer(this, prefs, { app -> openApp(app) }, { app -> pinDialog(app) })
+        drawer = Drawer(this, prefs, { app -> openApp(app) }, { app -> pinDialog(app) }, { openVault() })
         root.addView(drawer.root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         setContentView(root)
@@ -548,9 +569,42 @@ class MainActivity : Activity(), BridgeHost {
         }
     }
 
+    private fun openVault() {
+        startActivity(Intent(this, VaultActivity::class.java))
+    }
+
+    private fun refreshMcpChip() {
+        if (!::mcpChip.isInitialized) return
+        val now = System.currentTimeMillis()
+        val master = prefs.mcpMaster()
+        val link = prefs.mcpLink()
+        val paused = prefs.pauseAllUntil() > now || ToolCatalog.tools.any { prefs.pauseUntil(it.id) > now }
+        val text: String
+        val color: Int
+        val stroke: Int
+        when {
+            !master -> {
+                text = "MCP OFF"; color = Ui.ERROR; stroke = Ui.CRIMSON
+            }
+            !link -> {
+                text = "LINK OFF"; color = Ui.ERROR; stroke = Ui.CRIMSON
+            }
+            paused -> {
+                text = "MCP PAUSED"; color = Ui.NUMERAL; stroke = Ui.CRIMSON_BRIGHT
+            }
+            else -> {
+                text = "MCP ON"; color = Ui.TEXT; stroke = Ui.STROKE
+            }
+        }
+        mcpChip.text = text
+        mcpChip.setTextColor(color)
+        mcpChip.background = Ui.rounded(this, Ui.SLATE, stroke, 8)
+    }
+
     // ------------------------------------------------------------------ hero ring
 
     private fun refreshHero() {
+        refreshMcpChip()
         val now = Calendar.getInstance()
         val time = SimpleDateFormat("HH:mm", Locale.US).format(now.time)
         val date = SimpleDateFormat("EEE dd MMM", Locale.US).format(now.time).uppercase(Locale.US)
@@ -570,13 +624,14 @@ class MainActivity : Activity(), BridgeHost {
                 }
                 val tenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
                 if (tenths != Int.MIN_VALUE && tenths > -1000) {
-                    tempText = String.format(Locale.US, "TEMP %.1f°C", tenths / 10.0)
+                    tempText = String.format(Locale.US, "TEMP %.1f\u00b0C", tenths / 10.0)
                 }
             }
         } catch (e: Exception) {
             // real data only; leave the line blank if the phone will not give it
         }
         ring.setData(time, date, batteryText, tempText)
+        refreshMcpChip()
     }
 
     // ------------------------------------------------------------------ MCP bridge

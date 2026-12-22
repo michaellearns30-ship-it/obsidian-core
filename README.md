@@ -9,7 +9,7 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.2.0 has
+## What v0.3.0 has
 
 ### Look
 
@@ -20,9 +20,9 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
   Layers from outside in: 24 starburst points, a ring of 24 small square glyph
   cells (four cardinal cells are dim crimson), 60 minute ticks, an inner ring of
   12 etched glyph panels, and a warm halo ring around the centre. All structure is
-  dim slate grey; the bright accent on the structure is the crimson pointer
+  dim slate grey; the one bright accent on the structure is the crimson pointer
   at the top.
-- Centre kept as in v0.1.0, not shrunk: warm white numerals (`#FFF8EC`
+- Centre kept exactly as in v0.1.0, not shrunk: warm white numerals (`#FFF8EC`
   time, `#F4EBDC` date, `#EDE3D2` battery and temperature) are the brightest
   thing on the ring.
 - Real data only: real time, real date (`MON 21 DEC`), real battery % (with `CHG`
@@ -36,6 +36,8 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
   left/right anywhere on the home screen to switch. Each mode has its own pinned
   grid (up to 12 apps) and its own dock (up to 5 apps).
 - Icons and dock sit in the lower half for one-hand use.
+- Small MCP status chip next to the **APPS ▲** handle (`MCP ON`, `MCP OFF`,
+  `LINK OFF`, `MCP PAUSED`) opens the MCP Vault.
 - Command bar opens search: type an app name or package id, or type math
   (`2+3*4`, `(5+5)/2`, `2^8`) or a conversion (`10 km to mi`, `20 c to f`,
   `1 gb to mb`, `1.5 h to min`). No AI query yet (later pass).
@@ -60,6 +62,28 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
   current mode.
 - A to Z strip on the right jumps to a letter. Letters with no apps are dim.
 - Tap an app to open it. Long-press to pin it or change its category.
+
+### MCP Vault
+
+Open the vault from the drawer's **[ MCP VAULT ]** button, from the small MCP status
+chip next to the **APPS ▲** handle on the home screen (`MCP ON`, `MCP OFF`, `LINK OFF`,
+`MCP PAUSED`), or from the Settings screen. The vault has:
+
+- **Master switch** (`MCP access`): off blocks every MCP tool.
+- **Link switch** (`MCP link`): off refuses every call from other chats.
+- **Pause all**: blocks all tools for 5 minutes, 15 minutes, 1 hour or 8 hours.
+- **One checkbox line per tool**: plain name (for example `Set mode`), the MCP tool id
+  under it (`set_mode`), and its state: `Allowed`, `Blocked`, `Paused until HH:mm`.
+  A blocked tool returns a denied answer to the caller and does nothing.
+- **Pause per tool**: blocks only that tool for the chosen time. When the time runs
+  out, the phone asks you again (Allow once / Always allow / Deny); it is not silently
+  allowed again.
+
+Enforcement runs in the app's MCP path before any tool runs: token, master switch,
+link switch, active pause, tool checkbox, tool setting, then the pause-expired check.
+A blocked call writes back a `denied` result whose text starts with `Denied:` and
+names the tool (for example `Denied: tool set_mode is paused until 14:30.`), and
+the tool does nothing. When everything is allowed, the 6 tools behave as before.
 
 ### Settings
 
@@ -89,7 +113,7 @@ files, contacts, screen capture, force-stop, private DNS or Alert Slider control
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.2.0-debug.apk`.
+   and tap `obsidian-core-v0.3.0-debug.apk`.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
 3. Open the APK and install. Keep your current launcher.
 4. To try it as Home: press Home, choose **Obsidian Core** in the launcher picker
@@ -161,6 +185,9 @@ When the app finishes a command it writes back onto that command:
   - `error`: the tool ran but failed (for example app not found).
   - `refused` (command `status: "error"`): wrong or missing token, unknown tool,
     or the tool is Blocked. No prompt.
+  - `denied` (command `status: "error"`): a Vault block: master off, link off,
+    tool checkbox off, tool blocked, or a pause still running. The result text
+    starts with `Denied:` and names the tool. The tool does nothing.
   - `denied` (command `status: "done"`): Mike tapped Deny.
 - The app keeps at most 30 commands in the row (oldest are dropped).
 - Writes use `PATCH ...?id=eq.obsidian-core-room&version=eq.<version>` with
@@ -196,7 +223,7 @@ curl -X PATCH "https://tlkvwteyhlplrnszjhqv.supabase.co/rest/v1/workshop_ledger?
 
 | Tool | Args | Default | What it does |
 | --- | --- | --- | --- |
-| `launcher_status` | none | Allowed | Returns `mode`, `batteryPct`, `charging`, `batteryTempC`, `time`, `date`, `tools` (each tool's setting). |
+| `launcher_status` | none | Allowed | Returns `mode`, `batteryPct`, `charging`, `batteryTempC`, `time`, `date`, `mcpMaster`, `mcpLink`, `tools` (each tool's state: allowed/ask/blocked/paused). |
 | `set_mode` | `mode`: `BAY` or `FORGE` or `HOME` | Ask me | Switches the launcher mode. |
 | `launch_app` | `name`: app name or package id (keys `name`, `package`, `app` or `id` accepted) | Ask me | Opens an installed app the launcher can see. Not found returns an error that says so. |
 | `open_url` | `url`: http or https link | Ask me | Opens the link in the default browser. Other schemes are refused. |
@@ -208,8 +235,8 @@ the whole list for v1. Out of scope for now: notification reading, SMS, files,
 contacts, screen capture, force-stop, private DNS, Alert Slider.
 
 Notes are kept in the app's private storage on the phone, not in the cloud.
-Tool settings, pinned apps, dock, drawer categories and the log are also stored
-on the phone only.
+Tool settings, Vault settings, pinned apps, dock and the log are also stored on
+the phone only.
 
 ## Build
 
@@ -227,12 +254,18 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.2.0)
+## Tested and not tested (v0.3.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
   refuses even for Allowed tools, unknown tool refuses, Allow once / Always allow /
   Deny answers, only Always allow persists.
+- MCP Vault logic: each of the 6 tools blocked by its checkbox or setting is denied
+  with a message naming the tool; master off denies every tool by name; link off
+  denies by name; active per-tool pause and pause-all deny with `paused until HH:mm`;
+  an expired tool pause or pause-all asks Mike again instead of running; an expired
+  pause stays blocked when the checkbox is off; wrong token and unknown tool deny;
+  everything allowed keeps the old behavior (Allowed runs, Ask asks).
 - Row codec: row shape, pending parsing, missing token, missing args, apply result,
   command cap, full server-to-app round trip.
 - Math and unit conversions, app search and launch matching, tool catalog contents.
@@ -244,10 +277,11 @@ Tested on GitHub Actions (JVM unit tests, no phone):
 Tested on the OnePlus 12 by Mike (v0.1.0): install, Home picker, ring with real
 20:34 / BAT 82% / TEMP 31.0°C, mode strip and command bar.
 
-Not tested on a phone in v0.2.0:
-- The new ring drawing on screen.
-- Opening the drawer by handle and swipe up, closing by swipe down and Back.
-- Category assignment, chips, A to Z jump strip, drawer search.
-- That the existing MCP tools still work after this pass.
+Not tested on a phone in v0.3.0:
+- The MCP Vault screen: master switch, link switch, checkboxes, pause dialogs,
+  and the `MCP ON` / `MCP OFF` / `LINK OFF` chip on the home screen.
+- That a blocked tool really returns a `denied` answer to the caller.
+- That a pause that runs out brings up the Allow once / Always allow / Deny prompt.
+- The v0.2.0 ring drawing and drawer on screen (still not phone-tested).
 
 Mike should check those on the OnePlus 12 and report anything that fails.
