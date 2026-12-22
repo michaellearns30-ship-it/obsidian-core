@@ -98,6 +98,8 @@ class MainActivity : Activity(), BridgeHost {
         super.onStart()
         Foreground.enter()
         startPolling()
+        // Start the floating MCP dot when the overlay permission is granted.
+        McpDotService.sync(this)
         handler.post(clockTask)
     }
 
