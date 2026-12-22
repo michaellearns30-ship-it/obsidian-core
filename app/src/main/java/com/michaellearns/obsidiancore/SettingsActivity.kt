@@ -1,6 +1,7 @@
 package com.michaellearns.obsidiancore
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
@@ -8,9 +9,13 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import com.michaellearns.obsidiancore.core.Backup
 import com.michaellearns.obsidiancore.core.RowCodec
 import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.ToolPermission
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -19,6 +24,8 @@ class SettingsActivity : Activity() {
 
     private lateinit var prefs: Prefs
     private lateinit var container: LinearLayout
+    private var backupStatus: String = ""
+    private var backupStatusIsError: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -203,6 +210,61 @@ class SettingsActivity : Activity() {
             }
         }
 
+        // ---- backup ----
+        sectionLabel("BACKUP")
+        val backupCard = LinearLayout(this)
+        backupCard.orientation = LinearLayout.VERTICAL
+        backupCard.setPadding(dp(14), dp(12), dp(14), dp(12))
+        backupCard.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+
+        val backupText = Ui.text(
+            this,
+            "Export saves every setting in this launcher to one JSON file: modes, pins, dock apps, " +
+                "app categories, MCP vault settings, floating button and its place, background " +
+                "listening and Buffy Hands. Notes are not included. The MCP token is not included. " +
+                "Import reads a backup file and replaces your current settings.",
+            12.5f, Ui.MUTED
+        )
+        backupText.setLineSpacing(0f, 1.1f)
+        backupCard.addView(backupText)
+
+        val btnRow = LinearLayout(this)
+        btnRow.orientation = LinearLayout.HORIZONTAL
+        val exportBtn = Ui.text(this, "EXPORT BACKUP", 12f, Ui.NUMERAL, true)
+        exportBtn.letterSpacing = 0.06f
+        exportBtn.gravity = Gravity.CENTER
+        exportBtn.setPadding(dp(10), dp(12), dp(10), dp(12))
+        exportBtn.background = Ui.rounded(this, Ui.SLATE_LIGHT, Ui.CRIMSON, 10)
+        exportBtn.setOnClickListener { startExport() }
+        val elp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        elp.setMargins(0, dp(10), dp(4), 0)
+        btnRow.addView(exportBtn, elp)
+
+        val importBtn = Ui.text(this, "IMPORT BACKUP", 12f, Ui.NUMERAL, true)
+        importBtn.letterSpacing = 0.06f
+        importBtn.gravity = Gravity.CENTER
+        importBtn.setPadding(dp(10), dp(12), dp(10), dp(12))
+        importBtn.background = Ui.rounded(this, Ui.SLATE_LIGHT, Ui.CRIMSON, 10)
+        importBtn.setOnClickListener { startImport() }
+        val ilp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        ilp.setMargins(dp(4), dp(10), 0, 0)
+        btnRow.addView(importBtn, ilp)
+        backupCard.addView(btnRow)
+
+        if (backupStatus.isNotBlank()) {
+            val status = Ui.text(
+                this, backupStatus, 12.5f,
+                if (backupStatusIsError) Ui.ERROR else Ui.OK, true
+            )
+            status.setLineSpacing(0f, 1.1f)
+            status.setPadding(0, dp(10), 0, 0)
+            backupCard.addView(status)
+        }
+
+        val blp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        blp.bottomMargin = dp(4)
+        container.addView(backupCard, blp)
+
         // ---- bridge ----
         sectionLabel("MCP BRIDGE")
         val bridge = LinearLayout(this)
@@ -233,10 +295,129 @@ class SettingsActivity : Activity() {
         container.addView(bridge)
     }
 
+    // ---- backup and restore (v0.7.0) ----
+
+    private fun appVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    } catch (e: Exception) {
+        ""
+    }
+
+    private fun startExport() {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/json")
+            .putExtra(Intent.EXTRA_TITLE, "obsidian-core-backup-$stamp.json")
+        try {
+            startActivityForResult(intent, REQ_EXPORT)
+        } catch (e: Exception) {
+            backupStatus = "No file picker found on this phone."
+            backupStatusIsError = true
+            render()
+        }
+    }
+
+    private fun startImport() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/json")
+        try {
+            startActivityForResult(intent, REQ_IMPORT)
+        } catch (e: Exception) {
+            backupStatus = "No file picker found on this phone."
+            backupStatusIsError = true
+            render()
+        }
+    }
+
+    private fun showBackupResult(message: String, isError: Boolean) {
+        backupStatus = message
+        backupStatusIsError = isError
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        render()
+    }
+
+    @Deprecated("Uses the plain Activity result callback, no AndroidX.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        if (requestCode == REQ_EXPORT) {
+            val text = Backup.exportText(prefs.backupSnapshot(), appVersion(), System.currentTimeMillis())
+            val written = try {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(text.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+                true
+            } catch (e: Exception) {
+                false
+            }
+            if (written) {
+                showBackupResult("Backup exported.", false)
+            } else {
+                showBackupResult("Could not write the backup file. Nothing changed.", true)
+            }
+            return
+        }
+        if (requestCode == REQ_IMPORT) {
+            val text = try {
+                contentResolver.openInputStream(uri)?.use { readLimited(it, MAX_BACKUP_BYTES) }
+            } catch (e: Exception) {
+                ""
+            }
+            val read = Backup.decode(text)
+            val snapshot = read.snapshot
+            if (snapshot == null) {
+                showBackupResult(Backup.INVALID_MESSAGE, true)
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Import backup")
+                .setMessage(Backup.CONFIRM_MESSAGE)
+                .setPositiveButton("Continue") { _, _ -> applyImported(read) }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private fun applyImported(read: com.michaellearns.obsidiancore.core.BackupRead) {
+        val snapshot = read.snapshot ?: return
+        prefs.applyBackup(snapshot)
+        // Match the running services to the restored switches.
+        McpDotService.sync(this)
+        McpPollService.sync(this)
+        if (!snapshot.handsOn) BuffyHandsService.hidePointerIfRunning()
+        val msg = Backup.restoredMessage(Backup.counts(snapshot), read.skipped)
+        showBackupResult(msg, false)
+    }
+
+    /** Read at most max+1 bytes; null when the file is too big. */
+    private fun readLimited(input: InputStream, max: Int): String? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > max) return null
+            out.write(buf, 0, n)
+        }
+        return out.toString("UTF-8")
+    }
+
     private fun sectionLabel(value: String) {
         val t: TextView = Ui.text(this, value, 12f, Ui.NUMERAL, true)
         t.letterSpacing = 0.14f
         t.setPadding(0, dp(14), 0, dp(6))
         container.addView(t)
+    }
+
+    companion object {
+        private const val REQ_EXPORT = 701
+        private const val REQ_IMPORT = 702
+        private const val MAX_BACKUP_BYTES = 1_048_576
     }
 }
