@@ -52,11 +52,15 @@ class BackupTest {
         ),
         floating = FloatingBackup(enabled = false, x = 42, y = 300),
         backgroundOn = false,
-        handsOn = true
+        handsOn = true,
+        gestures = mapOf(
+            GestureTrigger.DOUBLE_TAP to GestureAction(GestureKind.OPEN_APP, "com.brave.browser"),
+            GestureTrigger.TWO_FINGER_UP to GestureAction(GestureKind.OPEN_SEARCH)
+        )
     )
 
     private fun json(snapshot: BackupSnapshot = fullSnapshot()): String =
-        Backup.exportText(snapshot, "0.7.0", now)
+        Backup.exportText(snapshot, "0.8.0", now)
 
     @Test
     fun fullRoundTripKeepsEveryValue() {
@@ -74,7 +78,7 @@ class BackupTest {
         assertEquals("obsidian-core", root.getString("app"))
         assertEquals(true, root.getBoolean("backup"))
         assertEquals(1, root.getInt("version"))
-        assertEquals("0.7.0", root.getString("appVersion"))
+        assertEquals("0.8.0", root.getString("appVersion"))
         assertEquals(now, root.getLong("exportedAt"))
         val notes = root.getJSONObject("notes")
         assertFalse(notes.getBoolean("included"))
