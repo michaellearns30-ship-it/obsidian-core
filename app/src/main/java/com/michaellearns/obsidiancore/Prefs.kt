@@ -6,6 +6,9 @@ import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.Backup
 import com.michaellearns.obsidiancore.core.BackupSnapshot
 import com.michaellearns.obsidiancore.core.FloatingBackup
+import com.michaellearns.obsidiancore.core.GestureAction
+import com.michaellearns.obsidiancore.core.GestureTrigger
+import com.michaellearns.obsidiancore.core.Gestures
 import com.michaellearns.obsidiancore.core.ModeLists
 import com.michaellearns.obsidiancore.core.VaultBackup
 import com.michaellearns.obsidiancore.core.BuffyHands
@@ -285,6 +288,17 @@ class Prefs(context: Context) {
         sp.edit().putString("bridgeError", message).apply()
     }
 
+    // ---- home screen gestures (v0.8.0), default off ----
+    fun gesture(trigger: GestureTrigger): GestureAction? =
+        Gestures.decode(sp.getString(Gestures.key(trigger), null))
+
+    fun setGesture(trigger: GestureTrigger, action: GestureAction?) {
+        val text = Gestures.encode(action)
+        val e = sp.edit()
+        if (text.isEmpty()) e.remove(Gestures.key(trigger)) else e.putString(Gestures.key(trigger), text)
+        e.apply()
+    }
+
     // ---- backup and restore (v0.7.0) ----
 
     /** Every setting Mike can change, ready to export. Notes and the MCP token are not included. */
@@ -307,7 +321,10 @@ class Prefs(context: Context) {
         ),
         floating = FloatingBackup(enabled = dotEnabled(), x = dotX(), y = dotY()),
         backgroundOn = backgroundOn(),
-        handsOn = handsOn()
+        handsOn = handsOn(),
+        gestures = GestureTrigger.values().mapNotNull { t ->
+            gesture(t)?.let { t to it }
+        }.toMap()
     )
 
     /** Replace every backed-up setting with the snapshot. Notes, log and bridge status stay. */
@@ -342,6 +359,10 @@ class Prefs(context: Context) {
         e.putInt(McpDot.Y_KEY, snapshot.floating.y)
         e.putBoolean(McpPoll.BG_KEY, snapshot.backgroundOn)
         e.putBoolean(BuffyHands.SWITCH_KEY, snapshot.handsOn)
+        for (t in GestureTrigger.values()) {
+            val text = Gestures.encode(snapshot.gestures[t])
+            if (text.isEmpty()) e.remove(Gestures.key(t)) else e.putString(Gestures.key(t), text)
+        }
         e.apply()
     }
 
