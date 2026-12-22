@@ -36,6 +36,9 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         "bh_key" -> "Press the key ${args.optString("key", "(none)")}."
         "bh_pointer" -> "Show or hide the pointer ring at (${args.optString("x", "?")}, ${args.optString("y", "?")})."
         "bh_screen" -> "Read the screen size and the foreground app."
+        "bh_box_show" -> "Show the Buffy box over the current app with this text:\n\"${args.optString("text", args.optString("message", "")).take(200)}\"\nPlace: ${args.optString("place", "bottom").ifBlank { "bottom" }}."
+        "bh_box_send" -> "Send the text shown in the Buffy box into the focused text field of the app under it. The keyboard stays down."
+        "bh_box_tap" -> "Tap the screen at (${args.optString("x", "?")}, ${args.optString("y", "?")}) to focus a text field while the Buffy box is up."
         else -> "Run the tool $tool."
     }
 
@@ -52,6 +55,9 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         "bh_key" -> handsKey(args)
         "bh_pointer" -> handsPointer(args)
         "bh_screen" -> handsScreen()
+        "bh_box_show" -> handsBoxShow(args)
+        "bh_box_send" -> handsBoxSend()
+        "bh_box_tap" -> handsBoxTap(args)
         else -> ToolResult("error", "Unknown tool: $tool.", null)
     }
 
@@ -77,8 +83,7 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         handsGate("bh_tap")?.let { return it }
         val x = argInt(args, "x") ?: return ToolResult("error", "bh_tap needs whole-number x and y in pixels.", null)
         val y = argInt(args, "y") ?: return ToolResult("error", "bh_tap needs whole-number x and y in pixels.", null)
-        val s = BuffyHandsService.current()
-            ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_tap.", null)
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_tap.", null)
         return handsResult(s.tap(x, y))
     }
 
@@ -89,8 +94,7 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         val x2 = argInt(args, "x2") ?: return ToolResult("error", "bh_swipe needs whole-number x1, y1, x2 and y2 in pixels.", null)
         val y2 = argInt(args, "y2") ?: return ToolResult("error", "bh_swipe needs whole-number x1, y1, x2 and y2 in pixels.", null)
         val ms = argLong(args, "ms")
-        val s = BuffyHandsService.current()
-            ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_swipe.", null)
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_swipe.", null)
         return handsResult(s.swipe(x1, y1, x2, y2, ms ?: 0L))
     }
 
@@ -98,8 +102,7 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         handsGate("bh_type")?.let { return it }
         val text = args.optString("text", "")
         if (text.isEmpty()) return ToolResult("error", "bh_type needs text.", null)
-        val s = BuffyHandsService.current()
-            ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_type.", null)
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_type.", null)
         return handsResult(s.typeText(text))
     }
 
@@ -107,8 +110,7 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         handsGate("bh_key")?.let { return it }
         val key = args.optString("key", "").trim()
         if (key.isBlank()) return ToolResult("error", "bh_key needs key: BACK, HOME, ENTER, DELETE or RECENTS.", null)
-        val s = BuffyHandsService.current()
-            ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_key.", null)
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_key.", null)
         return handsResult(s.pressKey(key))
     }
 
@@ -117,16 +119,38 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         val show = if (args.has("show")) args.optBoolean("show", true) else true
         val x = argInt(args, "x")
         val y = argInt(args, "y")
-        val s = BuffyHandsService.current()
-            ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_pointer.", null)
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_pointer.", null)
         return handsResult(s.pointer(x, y, show))
     }
 
     private fun handsScreen(): ToolResult {
         handsGate("bh_screen")?.let { return it }
-        val s = BuffyHandsService.current()
-            ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_screen.", null)
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_screen.", null)
         return handsResult(s.screen())
+    }
+
+    private fun handsBoxShow(args: JSONObject): ToolResult {
+        handsGate("bh_box_show")?.let { return it }
+        val text = args.optString("text", args.optString("message", ""))
+        if (text.isBlank()) return ToolResult("error", "bh_box_show needs text. Nothing was shown.", null)
+        val place = args.optString("place", "")
+        val timeout = argLong(args, "timeout") ?: argLong(args, "timeoutSeconds") ?: argLong(args, "seconds")
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_box_show.", null)
+        return handsResult(s.showBox(text, place, timeout))
+    }
+
+    private fun handsBoxSend(): ToolResult {
+        handsGate("bh_box_send")?.let { return it }
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_box_send.", null)
+        return handsResult(s.sendBox())
+    }
+
+    private fun handsBoxTap(args: JSONObject): ToolResult {
+        handsGate("bh_box_tap")?.let { return it }
+        val x = argInt(args, "x") ?: return ToolResult("error", "bh_box_tap needs whole-number x and y in pixels.", null)
+        val y = argInt(args, "y") ?: return ToolResult("error", "bh_box_tap needs whole-number x and y in pixels.", null)
+        val s = BuffyHandsService.current() ?: return ToolResult("error", "Denied: Buffy Hands accessibility service is not enabled in phone settings. Tool: bh_box_tap.", null)
+        return handsResult(s.boxTap(x, y))
     }
 
     private fun argInt(args: JSONObject, key: String): Int? {
@@ -180,7 +204,7 @@ class ToolExecutor(private val context: Context, private val prefs: Prefs) {
         data.put("tools", perms)
 
         val batteryText = if (b.pct >= 0) "${b.pct}%" + (if (b.charging) " (charging)" else "") else "unknown"
-        val tempText = if (b.tempC != null) String.format(Locale.US, ", battery temp %.1f\u00b0C", b.tempC) else ""
+        val tempText = if (b.tempC != null) String.format(Locale.US, ", battery temp %.1f°C", b.tempC) else ""
         val text = "Mode ${prefs.mode().name}. Battery $batteryText$tempText. $time, $date. Tools: ${parts.joinToString(", ")}."
         return ToolResult("done", text, data)
     }

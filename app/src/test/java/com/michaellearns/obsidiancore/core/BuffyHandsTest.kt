@@ -30,9 +30,12 @@ class BuffyHandsTest {
     )
 
     @Test
-    fun allSixHandsToolsAreInTheCatalogWithPlainNames() {
+    fun allHandsToolsAreInTheCatalogWithPlainNames() {
         assertEquals(
-            listOf("bh_tap", "bh_swipe", "bh_type", "bh_key", "bh_pointer", "bh_screen"),
+            listOf(
+                "bh_tap", "bh_swipe", "bh_type", "bh_key", "bh_pointer", "bh_screen",
+                "bh_box_show", "bh_box_send", "bh_box_tap"
+            ),
             BuffyHands.toolIds
         )
         for (id in BuffyHands.toolIds) {

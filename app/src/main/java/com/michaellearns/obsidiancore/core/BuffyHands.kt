@@ -21,7 +21,8 @@ object BuffyHands {
     const val SWITCH_KEY = "buffy_hands_on"
 
     val toolIds: List<String> = listOf(
-        "bh_tap", "bh_swipe", "bh_type", "bh_key", "bh_pointer", "bh_screen"
+        "bh_tap", "bh_swipe", "bh_type", "bh_key", "bh_pointer", "bh_screen",
+        "bh_box_show", "bh_box_send", "bh_box_tap"
     )
 
     fun isHandsTool(toolId: String?): Boolean = toolId != null && toolId in toolIds

@@ -8,11 +8,12 @@ import org.junit.Test
 class ToolCatalogTest {
 
     @Test
-    fun catalogHasTheSixV1ToolsPlusTheSixBuffyHandsTools() {
+    fun catalogHasTheSixV1ToolsPlusTheSixBuffyHandsToolsPlusTheBuffyBoxTools() {
         assertEquals(
             listOf(
                 "launcher_status", "set_mode", "launch_app", "open_url", "write_note", "read_notes",
-                "bh_tap", "bh_swipe", "bh_type", "bh_key", "bh_pointer", "bh_screen"
+                "bh_tap", "bh_swipe", "bh_type", "bh_key", "bh_pointer", "bh_screen",
+                "bh_box_show", "bh_box_send", "bh_box_tap"
             ),
             ToolCatalog.tools.map { it.id }
         )
@@ -54,7 +55,10 @@ class ToolCatalogTest {
         assertEquals(ToolPermission.ASK, defaults["bh_type"])
         assertEquals(ToolPermission.ASK, defaults["bh_key"])
         assertEquals(ToolPermission.ASK, defaults["bh_pointer"])
-        assertEquals(12, defaults.size)
+        assertEquals(ToolPermission.ASK, defaults["bh_box_show"])
+        assertEquals(ToolPermission.ASK, defaults["bh_box_send"])
+        assertEquals(ToolPermission.ASK, defaults["bh_box_tap"])
+        assertEquals(15, defaults.size)
     }
 
     @Test

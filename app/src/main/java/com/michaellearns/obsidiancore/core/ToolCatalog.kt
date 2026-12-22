@@ -1,8 +1,8 @@
 package com.michaellearns.obsidiancore.core
 
 /**
- * The full list of MCP tools. v1 has six tools; v0.6.0 adds the six Buffy Hands
- * tools. Each one has its own permission switch.
+ * The full list of MCP tools for v1. Each one has its own permission switch.
+ * read_notes is the companion of write_note (item 5 in the spec).
  */
 object ToolCatalog {
 
@@ -90,6 +90,27 @@ object ToolCatalog {
             summary = "Report the screen size in pixels and the foreground app package.",
             args = "none",
             defaultPermission = ToolPermission.ALLOWED
+        ),
+        ToolSpec(
+            id = "bh_box_show",
+            title = "Show Buffy box",
+            summary = "Show the Buffy box: a small floating text box over the current app with Send and Close. It never takes focus and never opens the keyboard. The result repeats the exact text so Buffy can confirm it.",
+            args = "text: text to show, place: top | bottom optional (default bottom), timeout: seconds optional (10 to 180, default 90)",
+            defaultPermission = ToolPermission.ASK
+        ),
+        ToolSpec(
+            id = "bh_box_send",
+            title = "Send from Buffy box",
+            summary = "Put the text shown in the Buffy box into the focused text field of the app under it, without opening the keyboard. Says so and types nothing if no field is focused or the field is in the launcher.",
+            args = "none",
+            defaultPermission = ToolPermission.ASK
+        ),
+        ToolSpec(
+            id = "bh_box_tap",
+            title = "Tap to focus",
+            summary = "Tap a point while the Buffy box is up, to focus a text field in the app under it. Separate call from bh_box_send. The tap point must not be under the box.",
+            args = "x: number, y: number",
+            defaultPermission = ToolPermission.ASK
         )
     )
 
