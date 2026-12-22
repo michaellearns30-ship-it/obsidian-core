@@ -36,7 +36,8 @@ data class BackupSnapshot(
     val backgroundOn: Boolean,
     val handsOn: Boolean,
     val gestures: Map<GestureTrigger, GestureAction> = emptyMap(),
-    val hidden: HiddenBackup = HiddenBackup()
+    val hidden: HiddenBackup = HiddenBackup(),
+    val iconSize: IconSize = IconSize.NORMAL
 )
 
 /** What the restore message counts. */
@@ -66,7 +67,7 @@ object Backup {
 
     private val SETTINGS_KEYS = setOf(
         "currentMode", "modes", "categories", "vault",
-        "floatingButton", "backgroundListening", "buffyHands", "gestures", "hidden"
+        "floatingButton", "backgroundListening", "buffyHands", "gestures", "hidden", "iconSize"
     )
     private val VAULT_KEYS = setOf(
         "master", "link", "toolAllowed", "toolPermissions", "pauseAllUntil", "pauses"
@@ -158,6 +159,7 @@ object Backup {
         h.put("pinHash", snapshot.hidden.pinHash)
         h.put("pinSalt", snapshot.hidden.pinSalt)
         s.put("hidden", h)
+        s.put("iconSize", snapshot.iconSize.id)
         root.put("settings", s)
         return root
     }
@@ -344,6 +346,14 @@ object Backup {
             hiddenOut = HiddenBackup(hiddenAppsOut, pinHash, pinSalt)
         }
 
+        // icon size (missing in a v0.9.0 backup: Normal, nothing skipped)
+        var iconSize = base.iconSize
+        if (s.has("iconSize")) {
+            val raw = s.opt("iconSize")
+            val parsed = if (raw is String) IconSize.parse(raw) else null
+            if (parsed != null) iconSize = parsed else skipped.add("iconSize")
+        }
+
         val snapshot = BackupSnapshot(
             currentMode = currentMode,
             modes = modesOut,
@@ -353,7 +363,8 @@ object Backup {
             backgroundOn = backgroundOn,
             handsOn = handsOn,
             gestures = gesturesOut,
-            hidden = hiddenOut
+            hidden = hiddenOut,
+            iconSize = iconSize
         )
         return BackupRead(snapshot, skipped.distinct())
     }
