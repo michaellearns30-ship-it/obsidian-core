@@ -4,8 +4,11 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.CompoundButton
@@ -59,6 +62,8 @@ class VaultActivity : Activity() {
     override fun onResume() {
         super.onResume()
         render()
+        // Starts the floating dot as soon as the overlay permission is granted.
+        McpDotService.sync(this)
     }
 
     private fun dp(v: Int): Int = Ui.dp(this, v)
@@ -115,6 +120,10 @@ class VaultActivity : Activity() {
             prefs.setMcpLink(on)
             render()
         }
+
+        // ---- floating MCP dot ----
+        sectionLabel("FLOATING BUTTON")
+        addDotSection()
 
         // ---- explanation ----
         val explain = Ui.text(
@@ -189,6 +198,84 @@ class VaultActivity : Activity() {
         val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         slp.topMargin = dp(16)
         container.addView(settingsBtn, slp)
+    }
+
+    private fun addDotSection() {
+        val canOverlay = Settings.canDrawOverlays(this)
+        if (!canOverlay) {
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setPadding(dp(14), dp(12), dp(14), dp(12))
+            card.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+
+            val name = Ui.text(this, "Floating MCP button", 17f, Ui.NUMERAL, true)
+            card.addView(name)
+            val body = Ui.text(
+                this,
+                "A small round dot that sits over any app. Green means the MCP link is on, gray means it is off. " +
+                    "Tap the dot to flip the link. Long-press it to open this vault. It opens no screen on a short tap. " +
+                    "The dot appears after you allow \"Display over other apps\" for Obsidian Core. " +
+                    "Without it the launcher works exactly as before.",
+                12.5f, Ui.MUTED
+            )
+            body.setLineSpacing(0f, 1.1f)
+            body.setPadding(0, dp(3), 0, dp(10))
+            card.addView(body)
+
+            val btn = Ui.text(this, "OPEN DISPLAY OVER OTHER APPS SETTING", 12f, Ui.NUMERAL, true)
+            btn.letterSpacing = 0.06f
+            btn.gravity = Gravity.CENTER
+            btn.setPadding(dp(12), dp(12), dp(12), dp(12))
+            btn.background = Ui.rounded(this, Ui.SLATE_LIGHT, Ui.CRIMSON, 10)
+            btn.setOnClickListener {
+                try {
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                    )
+                } catch (e: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_SETTINGS))
+                    } catch (e2: Exception) {
+                        Toast.makeText(this, "Could not open the setting. Open Settings > Apps > Obsidian Core > Display over other apps.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            card.addView(btn)
+
+            val note = Ui.text(
+                this,
+                "After you grant it, come back here. The dot starts at once when the Floating button switch is on (default on).",
+                12f, Ui.MUTED
+            )
+            note.setPadding(0, dp(8), 0, 0)
+            card.addView(note)
+
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(4)
+            container.addView(card, lp)
+            return
+        }
+
+        addSwitchCard(
+            title = "Floating button",
+            desc = "Round dot over other apps. Green: MCP link on. Gray: MCP link off. Tap to flip the link; long-press for this vault.",
+            checked = prefs.dotEnabled()
+        ) { on ->
+            prefs.setDotEnabled(on)
+            McpDotService.sync(this)
+            render()
+        }
+        val hint = Ui.text(
+            this,
+            if (prefs.dotEnabled())
+                "Overlay permission granted. The dot sits at the top-left edge over any app. Drag it to move it; the place is remembered."
+            else
+                "Floating button is off. Turn it on to show the dot.",
+            12f, Ui.MUTED
+        )
+        hint.setLineSpacing(0f, 1.1f)
+        hint.setPadding(dp(4), dp(8), dp(4), 0)
+        container.addView(hint)
     }
 
     private fun addSwitchCard(title: String, desc: String, checked: Boolean, onChange: (Boolean) -> Unit) {
