@@ -2,6 +2,7 @@ package com.michaellearns.obsidiancore
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.Mode
 import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.ToolPermission
@@ -22,11 +23,13 @@ class Prefs(context: Context) {
     private val sp: SharedPreferences =
         context.applicationContext.getSharedPreferences("obsidian_core", Context.MODE_PRIVATE)
 
+    // ---- mode ----
     fun mode(): Mode = Mode.parse(sp.getString("mode", null)) ?: Mode.HOME
     fun setMode(mode: Mode) {
         sp.edit().putString("mode", mode.name).apply()
     }
 
+    // ---- MCP tool permissions ----
     fun permission(toolId: String): ToolPermission? {
         val parsed = ToolPermission.parse(sp.getString("tool_$toolId", null))
         if (parsed != null) return parsed
@@ -40,6 +43,7 @@ class Prefs(context: Context) {
     fun allPermissions(): Map<String, ToolPermission> =
         ToolCatalog.tools.associate { it.id to (permission(it.id) ?: ToolPermission.BLOCKED) }
 
+    // ---- pinned apps per mode ----
     fun pinned(mode: Mode): List<String> = readList("pins_${mode.name}")
     fun dock(mode: Mode): List<String> = readList("dock_${mode.name}")
 
@@ -64,6 +68,27 @@ class Prefs(context: Context) {
 
     fun unpinDock(mode: Mode, pkg: String) = setDock(mode, dock(mode) - pkg)
 
+    // ---- drawer categories (chosen by Mike; default None) ----
+    fun category(pkg: String): AppCategory? = AppCategory.parse(sp.getString("cat_$pkg", null))
+
+    fun setCategory(pkg: String, category: AppCategory?) {
+        val e = sp.edit()
+        if (category == null) e.remove("cat_$pkg") else e.putString("cat_$pkg", category.id)
+        e.apply()
+    }
+
+    fun categories(): Map<String, AppCategory> {
+        val out = HashMap<String, AppCategory>()
+        for ((key, value) in sp.all) {
+            if (!key.startsWith("cat_")) continue
+            val pkg = key.removePrefix("cat_")
+            val cat = AppCategory.parse(value as? String)
+            if (cat != null) out[pkg] = cat
+        }
+        return out
+    }
+
+    // ---- notes ----
     fun notes(): List<JSONObject> {
         val out = ArrayList<JSONObject>()
         val raw = sp.getString("notes", null) ?: return out
@@ -88,6 +113,7 @@ class Prefs(context: Context) {
         return arr.length()
     }
 
+    // ---- recent request log (newest first) ----
     fun log(): List<LogEntry> {
         val out = ArrayList<LogEntry>()
         val raw = sp.getString("log", null) ?: return out
@@ -136,6 +162,7 @@ class Prefs(context: Context) {
         sp.edit().putString("log", arr.toString()).apply()
     }
 
+    // ---- bridge status ----
     fun clientId(): String {
         var id = sp.getString("clientId", null)
         if (id.isNullOrBlank()) {
