@@ -36,24 +36,25 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
 
       - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Report unit test failures
+        if: failure()
         run: |
-          set +e
-          gradle testDebugUnitTest --no-daemon --stacktrace > /tmp/test.log 2>&1
-          code=$?
-          if [ "$code" -ne 0 ]; then
-            python3 - <<'EOF'
-          import glob, xml.etree.ElementTree as ET
-          for f in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"):
-              root = ET.parse(f).getroot()
-              for tc in root.iter("testcase"):
-                  for fail in list(tc.findall("failure")) + list(tc.findall("error")):
-                      msg = (fail.get("message") or "") + " | " + (fail.text or "")
-                      msg = " ".join(msg.split())[:900]
-                      print("::error title=%s.%s::%s" % (tc.get("classname"), tc.get("name"), msg))
-          EOF
-            grep -E "^e: |FAILED|AssertionError|expected:" /tmp/test.log | head -30
-            exit $code
-          fi
+          for f in app/build/test-results/testDebugUnitTest/TEST-*.xml; do
+            [ -f "$f" ] || continue
+            python3 - "$f" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          path = sys.argv[1]
+          root = ET.parse(path).getroot()
+          for tc in root.iter('testcase'):
+              for fail in list(tc.findall('failure')) + list(tc.findall('error')):
+                  name = tc.get('classname', '') + '.' + tc.get('name', '')
+                  msg = (fail.get('message') or (fail.text or '')).strip().splitlines()
+                  first = msg[0] if msg else 'failed'
+                  print(f"::error title={name}::{first[:900]}")
+          PY
+          done
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
@@ -130,7 +131,7 @@ jobs:
         run: |
           gh release view "v${VERSION}" > /dev/null 2>&1 || \
             gh release create "v${VERSION}" --target main --title "Obsidian Core v${VERSION}" \
-              --notes "Obsidian Core v${VERSION}. HOME-capable Android launcher: Aztec-style command ring with real time, date, battery percent and battery temperature, three modes (BAY, FORGE, HOME) with their own pinned grid and dock, a real app drawer (search, category chips, A to Z sections, A to Z jump strip), app search with math and unit conversion, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. New in v0.9.0: Hidden apps with a PIN. A HIDDEN APPS section in Settings has a searchable list of installed apps with a checkbox each. Checked apps disappear from the app drawer, search results, the home grid and dock, and the app picker for gestures; they open only from the hidden list. Set PIN takes 4 to 8 digits entered twice; only a salted hash is stored on the phone, never the digits. Change PIN and Remove PIN ask for the current PIN. Opening the hidden list asks for the PIN on a numeric pad first: a wrong PIN shows a short message, and after five wrong tries a short wait grows to one minute at most, never a permanent lockout. With no PIN set the list opens freely and says No PIN set. Anyone can open this list. Removing the PIN keeps apps hidden. Hidden apps and the salted PIN hash with its salt are included in the backup export and import; an old backup without them restores with nothing hidden and nothing skipped, and a bad PIN hash in a file is skipped and named. No new permission. This hides apps from this launcher and asks for a PIN; it is not encryption and not a system app lock. Earlier in v0.8.0: Home screen gestures. A GESTURES section in Settings has three rows: double tap on empty home space, two-finger swipe up, and two-finger swipe down. Each row is a picker with Off (default), Open an app (searchable installed app list), Open the app drawer, Open search, Open the MCP Vault, Open Settings, or Open a link (http or https). A one-line hint under each row says Not set or what it will do (for example Open Brave). Gestures work only on empty home screen space; icons, the dock, the mode strip and the APPS handle keep working, and the one-finger swipes still change mode and open the drawer. Two-finger swipes never trigger the one-finger actions. No new permission, no extra service. Gesture choices are stored in Prefs and included in the backup export and import; an old v0.7.0 backup without gestures keeps the Off defaults, and unknown gesture keys are skipped and named. Earlier in v0.7.0: Backup and restore. A BACKUP section in Settings has EXPORT BACKUP and IMPORT BACKUP buttons. Export writes one JSON file (app version, three modes with pinned apps and dock apps, app categories, current mode, MCP vault settings: master, link, per-tool checkbox and setting, active pauses; floating button on/off and saved position; background listening on/off; Buffy Hands on/off; gestures). Notes are not included and the file says so. The MCP token is never exported. Import uses the phone's own file picker, checks the file is an Obsidian Core backup with a version field, asks one clear confirm (This replaces your current settings. Continue?), applies every known setting, and shows a count such as Restored 3 modes, 27 pins, 12 categories, vault settings. A bad or foreign file shows That file is not an Obsidian Core backup. and changes nothing. Unknown settings in a newer or older file are skipped and named, never a crash. Earlier in v0.6.0: Buffy Hands, an accessibility service that lets MCP calls tap (bh_tap), swipe (bh_swipe), type text (bh_type), press keys (bh_key), show or hide a small pointer ring (bh_pointer) and read the screen size + foreground app (bh_screen), gated by the vault plus a Buffy Hands switch (default off) and the enabled accessibility service. Debug-signed APK (new debug key: uninstall older versions first if the install is refused). After a successful setup, use Settings > BACKUP to export before every future uninstall. It does not change your home screen by itself: install it, then pick it as Home yourself. Permissions: INTERNET, Display over other apps, foreground service (data sync), notifications and start at boot. The accessibility service is protected by the system BIND_ACCESSIBILITY_SERVICE permission declared on the service. No ads, no analytics, no paid services, no fake data."
+              --notes "Obsidian Core v${VERSION}. HOME-capable Android launcher: Aztec-style command ring with real time, date, battery percent and battery temperature, three modes (BAY, FORGE, HOME) with their own pinned grid and dock, a real app drawer (search, category chips, A to Z sections, A to Z jump strip), app search with math and unit conversion, hidden apps with a PIN, home screen gestures, backup and restore, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. New in v0.10.0: Icon size. A LOOK section in Settings has an Icon size row with five steps: Small, Normal, Large, Bigger, Biggest. Normal is the size from v0.9.0 and the default. It changes the icon and its label in the home grid, the dock, the drawer rows and the hidden apps list together, and a short sample row on the LOOK section shows the change in place at once, no restart. The choice is stored in Prefs (key icon_size) and included in the backup export and import under settings.iconSize; an old backup without it restores with Normal and nothing skipped, and a bad value is skipped and named and falls back to Normal. A 5-column grid at Biggest fits a 360 dp wide screen with the existing gaps. No new permission, no new library. Earlier versions: Hidden apps with a PIN (v0.9.0), home screen gestures (v0.8.0), backup and restore (v0.7.0), Buffy Hands (v0.6.0), background listening (v0.5.0), floating MCP dot (v0.4.0), MCP Vault (v0.3.0), drawer and search (v0.2.0), ring and modes (v0.1.0). See the release for each version for its full notes."
 
       - name: Attach APK to release
         env:
