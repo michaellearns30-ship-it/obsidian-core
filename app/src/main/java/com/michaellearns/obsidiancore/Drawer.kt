@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
@@ -25,6 +26,8 @@ import android.widget.TextView
 import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.AppInfo
 import com.michaellearns.obsidiancore.core.DrawerIndex
+import com.michaellearns.obsidiancore.core.Folder
+import com.michaellearns.obsidiancore.core.Folders
 import com.michaellearns.obsidiancore.core.HiddenApps
 import com.michaellearns.obsidiancore.core.IconSize
 import java.util.Locale
@@ -33,6 +36,7 @@ import java.util.Locale
  * The real app drawer. Shows every installed app the launcher can see, with a
  * search field, category chips, A to Z sections with crimson tags and etched
  * divider lines, a 4-column icon grid, and an A to Z jump strip.
+ * Folders (v0.11.0) show as one row each at the top, above the single apps.
  * Swipe down on the header or the list, or press Back, to close.
  */
 class Drawer(
@@ -49,6 +53,8 @@ class Drawer(
     private val input: EditText
     private val chipsRow: LinearLayout
     private val azStrip: LinearLayout
+    private val folderPage: FrameLayout
+    private var pageOpen = false
     private val sections = HashMap<String, View>()
 
     private var apps: List<AppInfo> = emptyList()
@@ -173,6 +179,13 @@ class Drawer(
         col.addView(footer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // Folder page: sits on top of the drawer list and shows one folder's apps.
+        folderPage = FrameLayout(context)
+        folderPage.setBackgroundColor(Color.argb(252, 0, 0, 0))
+        folderPage.isClickable = true
+        folderPage.visibility = View.GONE
+        root.addView(folderPage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     fun open() {
@@ -180,6 +193,7 @@ class Drawer(
         query = ""
         category = null
         input.setText("")
+        hideFolderPage()
         open = true
         render()
         root.visibility = View.VISIBLE
@@ -188,6 +202,10 @@ class Drawer(
 
     fun close() {
         if (!open) return
+        if (pageOpen) {
+            hideFolderPage()
+            return
+        }
         open = false
         root.visibility = View.GONE
         val imm = host.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -201,7 +219,12 @@ class Drawer(
 
     private fun render() {
         val cats = prefs.categories()
-        val shown = DrawerIndex.visible(apps, cats, query, category)
+        val folders = prefs.folders()
+        val showFolders = query.isBlank() && category == null && folders.isNotEmpty()
+        // With no search and ALL, apps in folders sit in their folders, not as single apps.
+        // Search and category chips still look at every visible app, so search finds a folder app directly.
+        val pool = if (query.isBlank() && category == null) Folders.singleApps(apps, folders) else apps
+        val shown = DrawerIndex.visible(pool, cats, query, category)
         val secs = DrawerIndex.sections(shown)
         renderChips()
 
@@ -211,7 +234,7 @@ class Drawer(
         val width = host.resources.displayMetrics.widthPixels
         val cellW = ((width - dp(24) - dp(22) - dp(26)) / 4).coerceAtLeast(dp(60))
 
-        if (secs.isEmpty()) {
+        if (secs.isEmpty() && !showFolders) {
             val msg = if (query.isBlank())
                 "No apps in this category yet. Open ALL, long-press an app and pick a category."
             else
@@ -223,6 +246,28 @@ class Drawer(
 
         val pinned = prefs.pinned(prefs.mode())
         val size = prefs.iconSize()
+
+        // Folder rows at the top of the drawer, above the single apps.
+        if (showFolders) {
+            val head = LinearLayout(host)
+            head.orientation = LinearLayout.HORIZONTAL
+            head.gravity = Gravity.CENTER_VERTICAL
+            head.setPadding(0, dp(4), 0, dp(6))
+            val tag = Ui.text(host, "[ FOLDERS ]", 11f, Ui.NUMERAL, true)
+            tag.letterSpacing = 0.1f
+            tag.setPadding(dp(8), dp(3), dp(8), dp(3))
+            tag.background = Ui.rounded(host, Ui.CRIMSON, 0, 6)
+            head.addView(tag)
+            val line = EtchLine(host)
+            val llp = LinearLayout.LayoutParams(0, dp(14), 1f)
+            llp.leftMargin = dp(8)
+            head.addView(line, llp)
+            list.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            for (folder in folders) {
+                list.addView(makeFolderRow(folder), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+        }
+
         for (sec in secs) {
             // Crimson section tag + etched divider line
             val head = LinearLayout(host)
@@ -257,6 +302,92 @@ class Drawer(
         }
 
         renderAz(secs.map { it.tag }.toSet())
+    }
+
+    /** One folder row: a folder icon, the name and the visible app count. Tap opens the folder page. */
+    private fun makeFolderRow(folder: Folder): LinearLayout {
+        val row = LinearLayout(host)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(dp(10), dp(8), dp(10), dp(8))
+        row.background = Ui.rounded(host, Ui.SLATE, Ui.STROKE, 12)
+
+        val glyph = FolderGlyph(host)
+        row.addView(glyph, LinearLayout.LayoutParams(dp(38), dp(38)))
+
+        val textCol = LinearLayout(host)
+        textCol.orientation = LinearLayout.VERTICAL
+        val name = Ui.text(host, folder.name, 15f, Ui.NUMERAL, true)
+        name.maxLines = 1
+        name.ellipsize = TextUtils.TruncateAt.END
+        textCol.addView(name)
+        val shown = Folders.visibleApps(folder, apps, prefs.hiddenApps())
+        val count = Ui.text(host, Folders.countLabel(shown.size), 12f, Ui.MUTED)
+        textCol.addView(count)
+        val tlp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        tlp.leftMargin = dp(12)
+        row.addView(textCol, tlp)
+
+        val arrow = Ui.text(host, "\u203a", 20f, Ui.DIM, true)
+        row.addView(arrow)
+
+        row.setOnClickListener { showFolder(folder) }
+        return row
+    }
+
+    /** Open one folder as a small page over the drawer, with the same grid and icon size. */
+    private fun showFolder(folder: Folder) {
+        folderPage.removeAllViews()
+        pageOpen = true
+        folderPage.visibility = View.VISIBLE
+
+        val col = LinearLayout(host)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(12), dp(8), dp(12), dp(12))
+
+        val back = Ui.text(host, "\u2039  Back to drawer", 14f, Ui.MUTED, true)
+        back.setPadding(0, dp(8), 0, dp(8))
+        back.setOnClickListener { hideFolderPage() }
+        col.addView(back)
+
+        val title = Ui.text(host, folder.name, 22f, Ui.NUMERAL, true)
+        col.addView(title)
+
+        val shown = Folders.visibleApps(folder, apps, prefs.hiddenApps())
+        val count = Ui.text(host, Folders.countLabel(shown.size), 12f, Ui.MUTED)
+        count.setPadding(0, dp(2), 0, dp(8))
+        col.addView(count)
+
+        if (shown.isEmpty()) {
+            val empty = Ui.text(host, Folders.EMPTY_PAGE_MESSAGE, 14f, Ui.MUTED)
+            empty.setPadding(dp(4), dp(18), dp(4), dp(18))
+            col.addView(empty)
+        } else {
+            val width = host.resources.displayMetrics.widthPixels
+            val cellW = ((width - dp(24) - dp(22) - dp(26)) / 4).coerceAtLeast(dp(60))
+            val size = prefs.iconSize()
+            val pinned = prefs.pinned(prefs.mode())
+            val grid = GridLayout(host)
+            grid.columnCount = 4
+            for (app in shown) {
+                val lp = GridLayout.LayoutParams()
+                lp.width = cellW
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                grid.addView(makeCell(app, cellW, app.pkg in pinned, size), lp)
+            }
+            col.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        val scroll = ScrollView(host)
+        scroll.isVerticalScrollBarEnabled = false
+        scroll.addView(col, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        folderPage.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun hideFolderPage() {
+        pageOpen = false
+        folderPage.removeAllViews()
+        folderPage.visibility = View.GONE
     }
 
     private fun renderChips() {
@@ -336,6 +467,43 @@ class Drawer(
                 scroll.post { scroll.smoothScrollTo(0, (target.top - dp(4)).coerceAtLeast(0)) }
             }
             azStrip.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+    }
+
+    /** Small folder icon drawn in code: slate body with a crimson outline and a tab. */
+    private class FolderGlyph(context: Context) : View(context) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Ui.SLATE_LIGHT
+        }
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * resources.displayMetrics.density
+            color = Ui.CRIMSON
+        }
+        private val path = Path()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val l = w * 0.06f
+            val r = w * 0.94f
+            val top = h * 0.24f
+            val bottom = h * 0.84f
+            val tabH = h * 0.14f
+            val tabW = w * 0.40f
+            path.reset()
+            path.moveTo(l, top)
+            path.lineTo(l + tabW, top)
+            path.lineTo(l + tabW + w * 0.07f, top + tabH)
+            path.lineTo(r, top + tabH)
+            path.lineTo(r, bottom)
+            path.lineTo(l, bottom)
+            path.close()
+            canvas.drawPath(path, fill)
+            canvas.drawPath(path, line)
         }
     }
 
