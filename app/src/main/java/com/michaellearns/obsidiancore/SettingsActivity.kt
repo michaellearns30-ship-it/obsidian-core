@@ -3,14 +3,23 @@ package com.michaellearns.obsidiancore
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.EditText
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.michaellearns.obsidiancore.core.AppSearch
 import com.michaellearns.obsidiancore.core.Backup
+import com.michaellearns.obsidiancore.core.GestureAction
+import com.michaellearns.obsidiancore.core.GestureKind
+import com.michaellearns.obsidiancore.core.GestureTrigger
+import com.michaellearns.obsidiancore.core.Gestures
 import com.michaellearns.obsidiancore.core.RowCodec
 import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.ToolPermission
@@ -210,6 +219,10 @@ class SettingsActivity : Activity() {
             }
         }
 
+        // ---- gestures ----
+        sectionLabel("GESTURES")
+        addGesturesSection()
+
         // ---- backup ----
         sectionLabel("BACKUP")
         val backupCard = LinearLayout(this)
@@ -221,8 +234,8 @@ class SettingsActivity : Activity() {
             this,
             "Export saves every setting in this launcher to one JSON file: modes, pins, dock apps, " +
                 "app categories, MCP vault settings, floating button and its place, background " +
-                "listening and Buffy Hands. Notes are not included. The MCP token is not included. " +
-                "Import reads a backup file and replaces your current settings.",
+                "listening, Buffy Hands and gestures. Notes are not included. The MCP token is not " +
+                "included. Import reads a backup file and replaces your current settings.",
             12.5f, Ui.MUTED
         )
         backupText.setLineSpacing(0f, 1.1f)
@@ -293,6 +306,172 @@ class SettingsActivity : Activity() {
             bridge.addView(t)
         }
         container.addView(bridge)
+    }
+
+    // ---- home screen gestures (v0.8.0) ----
+
+    private fun addGesturesSection() {
+        val appLabels = try {
+            Apps.load(this).associate { it.pkg to it.label }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        val note = Ui.text(
+            this,
+            "These work on empty home screen space only. Taps on icons, the dock, the mode strip " +
+                "and the APPS handle keep working as before, and so do the one-finger swipes.",
+            12.5f, Ui.MUTED
+        )
+        note.setLineSpacing(0f, 1.1f)
+        note.setPadding(0, 0, 0, dp(10))
+        container.addView(note)
+
+        for (trigger in GestureTrigger.values()) {
+            val action = prefs.gesture(trigger)
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setPadding(dp(14), dp(12), dp(14), dp(12))
+            card.background = Ui.rounded(this, Ui.SLATE, if (action == null) Ui.STROKE else Ui.CRIMSON, 14)
+
+            val name = Ui.text(this, trigger.label, 16f, Ui.NUMERAL, true)
+            card.addView(name)
+
+            val hint = Ui.text(
+                this,
+                Gestures.hint(action) { pkg -> appLabels[pkg] ?: pkg },
+                12.5f,
+                if (action == null) Ui.DIM else Ui.OK,
+                true
+            )
+            hint.setPadding(0, dp(3), 0, 0)
+            card.addView(hint)
+
+            card.setOnClickListener { gesturePicker(trigger) }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(8)
+            container.addView(card, lp)
+        }
+    }
+
+    private fun gesturePicker(trigger: GestureTrigger) {
+        val labels = arrayOf(
+            "Off",
+            "Open an app",
+            "Open the app drawer",
+            "Open search",
+            "Open the MCP Vault",
+            "Open Settings",
+            "Open a link"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(trigger.label)
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> { prefs.setGesture(trigger, null); render() }
+                    1 -> gestureAppPicker(trigger)
+                    2 -> { prefs.setGesture(trigger, GestureAction(GestureKind.OPEN_DRAWER)); render() }
+                    3 -> { prefs.setGesture(trigger, GestureAction(GestureKind.OPEN_SEARCH)); render() }
+                    4 -> { prefs.setGesture(trigger, GestureAction(GestureKind.OPEN_VAULT)); render() }
+                    5 -> { prefs.setGesture(trigger, GestureAction(GestureKind.OPEN_SETTINGS)); render() }
+                    6 -> gestureLinkDialog(trigger)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun gestureAppPicker(trigger: GestureTrigger) {
+        val apps = try {
+            Apps.load(this)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(20), dp(8), dp(20), dp(4))
+
+        val input = EditText(this)
+        input.hint = "Search apps"
+        input.setSingleLine(true)
+        input.setTextColor(Ui.NUMERAL)
+        input.setHintTextColor(Ui.DIM)
+        input.setTextSize(15f)
+        input.inputType = InputType.TYPE_CLASS_TEXT
+        col.addView(input)
+
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        scroll.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        col.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)))
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Open an app")
+            .setView(col)
+            .setNegativeButton("Cancel", null)
+            .create()
+
+        fun fill(query: String) {
+            list.removeAllViews()
+            val found = AppSearch.filter(apps, query, 60)
+            if (found.isEmpty()) {
+                val none = Ui.text(this, "No app found.", 13f, Ui.MUTED)
+                none.setPadding(dp(4), dp(12), dp(4), dp(12))
+                list.addView(none)
+                return
+            }
+            for (app in found) {
+                val item = Ui.text(this, app.label, 15f, Ui.TEXT)
+                item.setPadding(dp(4), dp(12), dp(4), dp(12))
+                item.setOnClickListener {
+                    prefs.setGesture(trigger, GestureAction(GestureKind.OPEN_APP, app.pkg))
+                    dialog.dismiss()
+                    render()
+                }
+                list.addView(item)
+            }
+        }
+        fill("")
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                fill(s?.toString() ?: "")
+            }
+        })
+        dialog.show()
+    }
+
+    private fun gestureLinkDialog(trigger: GestureTrigger) {
+        val existing = prefs.gesture(trigger)
+        val input = EditText(this)
+        input.hint = "https://example.com"
+        input.setSingleLine(true)
+        input.setTextColor(Ui.NUMERAL)
+        input.setHintTextColor(Ui.DIM)
+        input.setTextSize(15f)
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        if (existing != null && existing.kind == GestureKind.OPEN_URL) input.setText(existing.value)
+        input.setPadding(dp(16), dp(12), dp(16), dp(12))
+        val wrap = LinearLayout(this)
+        wrap.setPadding(dp(20), dp(8), dp(20), 0)
+        wrap.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        AlertDialog.Builder(this)
+            .setTitle("Open a link")
+            .setMessage("Type a link that starts with http:// or https://.")
+            .setView(wrap)
+            .setPositiveButton("Save") { _, _ ->
+                val url = Gestures.normalizeUrl(input.text.toString())
+                if (url == null) {
+                    Toast.makeText(this, "Use a link that starts with http:// or https://.", Toast.LENGTH_LONG).show()
+                } else {
+                    prefs.setGesture(trigger, GestureAction(GestureKind.OPEN_URL, url))
+                    render()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ---- backup and restore (v0.7.0) ----
