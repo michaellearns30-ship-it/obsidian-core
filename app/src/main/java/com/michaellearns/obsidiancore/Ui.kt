@@ -20,6 +20,8 @@ object Ui {
     val DIM = Color.parseColor("#6E6A62")
     val ERROR = Color.parseColor("#E07A7A")
     val OK = Color.parseColor("#B9D4AE")
+    val DOT_GREEN = Color.parseColor("#4C9A62")
+    val DOT_GRAY = Color.parseColor("#4A4A4E")
 
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
