@@ -12,11 +12,17 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.michaellearns.obsidiancore.core.BoxPlace
+import com.michaellearns.obsidiancore.core.BoxState
+import com.michaellearns.obsidiancore.core.BuffyBox
 import com.michaellearns.obsidiancore.core.BuffyHands
 import com.michaellearns.obsidiancore.core.HandsKey
 import org.json.JSONObject
@@ -42,12 +48,23 @@ class BuffyHandsService : AccessibilityService() {
     private var ring: PointerRing? = null
     private var ringParams: WindowManager.LayoutParams? = null
 
+    // Buffy box (v0.12.0): one small floating box, only Buffy controls it.
+    @Volatile
+    private var box: BoxState? = null
+    private var boxView: LinearLayout? = null
+    private var boxPreview: TextView? = null
+    private var boxParams: WindowManager.LayoutParams? = null
+
     private val hideRing = Runnable {
         try {
             ring?.visibility = View.GONE
         } catch (e: Exception) {
             // ring already gone
         }
+    }
+
+    private val hideBoxRunnable = Runnable {
+        hideBoxOnMain()
     }
 
     override fun onServiceConnected() {
@@ -79,6 +96,15 @@ class BuffyHandsService : AccessibilityService() {
         }
         ring = null
         ringParams = null
+        try {
+            boxView?.let { wm?.removeView(it) }
+        } catch (e: Exception) {
+            // box already removed
+        }
+        boxView = null
+        boxPreview = null
+        boxParams = null
+        box = null
         super.onDestroy()
     }
 
@@ -329,6 +355,228 @@ class BuffyHandsService : AccessibilityService() {
         return HandsOutcome(false, "The focused field refused ACTION_SET_TEXT ($err). Nothing was typed.")
     }
 
+    // ------------------------------------------------------------------ Buffy box
+
+    /** Remove the box view and forget its state. Runs on the main thread. */
+    private fun hideBoxOnMain() {
+        handler.removeCallbacks(hideBoxRunnable)
+        try {
+            boxView?.let { wm?.removeView(it) }
+        } catch (e: Exception) {
+            // view already removed
+        }
+        boxView = null
+        boxPreview = null
+        boxParams = null
+        box = null
+    }
+
+    /**
+     * Build or update the box window. The window is NOT focusable and not touch
+     * modal, so the app under it keeps input focus and its keyboard stays down.
+     * TYPE_ACCESSIBILITY_OVERLAY needs no extra permission and exists only while
+     * this accessibility service is connected.
+     */
+    private fun showBoxOnMain(state: BoxState): Boolean {
+        val w = wm ?: return false
+        if (boxView == null) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8))
+            row.background = Ui.rounded(this, Ui.SLATE, Ui.CRIMSON, 14)
+            row.elevation = Ui.dp(this, 6).toFloat()
+
+            val preview = Ui.text(this, "", 13f, Ui.NUMERAL)
+            preview.maxLines = 2
+            preview.ellipsize = TextUtils.TruncateAt.END
+            preview.setLineSpacing(0f, 1.05f)
+            row.addView(preview, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+            val send = Ui.text(this, "Send", 13f, Ui.NUMERAL, true)
+            send.gravity = Gravity.CENTER
+            send.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9))
+            send.background = Ui.rounded(this, Ui.CRIMSON, 0, 10)
+            send.setOnClickListener { onBoxSendClick() }
+            val sendLp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            sendLp.leftMargin = Ui.dp(this, 8)
+            row.addView(send, sendLp)
+
+            val close = Ui.text(this, "Close", 13f, Ui.MUTED, true)
+            close.gravity = Gravity.CENTER
+            close.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9))
+            close.background = Ui.rounded(this, Ui.SLATE_LIGHT, Ui.STROKE, 10)
+            close.setOnClickListener {
+                val s = this
+                s.onMain { s.hideBoxOnMain() }
+            }
+            val closeLp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            closeLp.leftMargin = Ui.dp(this, 6)
+            row.addView(close, closeLp)
+
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+            lp.gravity = Gravity.TOP or Gravity.START
+            try {
+                w.addView(row, lp)
+            } catch (e: Exception) {
+                return false
+            }
+            boxView = row
+            boxPreview = preview
+            boxParams = lp
+        }
+        val view = boxView ?: return false
+        val lp = boxParams ?: return false
+        boxPreview?.text = BuffyBox.preview(state.text)
+        lp.gravity = if (state.place == BoxPlace.TOP) {
+            Gravity.TOP or Gravity.START
+        } else {
+            Gravity.BOTTOM or Gravity.START
+        }
+        // Keep clear of the status bar at the top and the gesture bar at the bottom.
+        lp.y = if (state.place == BoxPlace.TOP) Ui.dp(this, 44) else Ui.dp(this, 96)
+        return try {
+            w.updateViewLayout(view, lp)
+            true
+        } catch (e: Exception) {
+            try {
+                w.addView(view, lp)
+                true
+            } catch (e2: Exception) {
+                false
+            }
+        }
+    }
+
+    /** Show the Buffy box with the given text. The box times out on its own. */
+    fun showBox(text: String?, placeRaw: String?, timeoutSec: Long?): HandsOutcome {
+        val shown = BuffyBox.show(text, placeRaw, timeoutSec, System.currentTimeMillis())
+        val state = shown.state
+            ?: return HandsOutcome(false, shown.error ?: "bh_box_show needs text. Nothing was shown.")
+        val ok = AtomicBoolean(false)
+        onMain {
+            if (showBoxOnMain(state)) {
+                box = state
+                handler.removeCallbacks(hideBoxRunnable)
+                handler.postDelayed(hideBoxRunnable, state.timeoutMs)
+                ok.set(true)
+            }
+        }
+        if (!ok.get()) {
+            return HandsOutcome(
+                false,
+                "The system refused the floating box. Check the accessibility service is on. Nothing was shown."
+            )
+        }
+        val data = JSONObject()
+            .put("shown", true)
+            .put("text", state.text)
+            .put("chars", state.text.length)
+            .put("place", state.place.id())
+            .put("timeoutSeconds", state.timeoutMs / 1000L)
+            .put("expiresAt", state.expiresAt())
+        return HandsOutcome(true, BuffyBox.showMessage(state), data)
+    }
+
+    /** What the Send button on the box does: same rules as bh_box_send. */
+    private fun onBoxSendClick() {
+        val s = this
+        Thread {
+            try {
+                s.sendBox()
+            } catch (e: Exception) {
+                // Never crash the accessibility service from a button tap.
+            }
+        }.start()
+    }
+
+    /**
+     * Send the box text into the focused text field of the app under the box.
+     * Uses ACTION_SET_TEXT, which does not open the keyboard. If no field is
+     * focused, or the focused field is the launcher's own, nothing is typed and
+     * the answer says so. On success the box closes.
+     */
+    fun sendBox(): HandsOutcome {
+        val now = System.currentTimeMillis()
+        val snap = box
+        val root = try {
+            rootInActiveWindow
+        } catch (e: Exception) {
+            null
+        }
+        val node = try {
+            root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: root?.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
+        } catch (e: Exception) {
+            null
+        }
+        val pkg = try {
+            node?.packageName?.toString()
+        } catch (e: Exception) {
+            null
+        }
+        val err = BuffyBox.sendError(snap, now, node != null, pkg, packageName)
+        if (err != null) {
+            if (snap != null && BuffyBox.isExpired(snap, now)) onMain { hideBoxOnMain() }
+            return HandsOutcome(false, err, JSONObject().put("typed", false).put("boxShown", snap != null))
+        }
+        val text = snap!!.text
+        val bundle = Bundle()
+        bundle.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        val ok = try {
+            node!!.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
+        } catch (e: Exception) {
+            false
+        }
+        if (!ok) {
+            return HandsOutcome(
+                false,
+                "The focused field refused the text (ACTION_SET_TEXT returned false). Nothing was typed. The box stays open.",
+                JSONObject().put("typed", false).put("boxShown", true)
+            )
+        }
+        onMain { hideBoxOnMain() }
+        val target = pkg ?: "the focused field"
+        val data = JSONObject()
+            .put("typed", true)
+            .put("chars", text.length)
+            .put("package", target)
+            .put("box", "closed")
+        return HandsOutcome(true, BuffyBox.sendMessage(text.length, target), data)
+    }
+
+    /** Tap a point while the box is up, to focus a text field. Separate call from send. */
+    fun boxTap(x: Int, y: Int): HandsOutcome {
+        if (box == null) {
+            return HandsOutcome(
+                false,
+                "The Buffy box is not showing. Call bh_box_show first, then tap the text field in the app. Nothing was tapped."
+            )
+        }
+        return tap(x, y)
+    }
+
+    /** Hide the box when Mike turns the Buffy Hands switch off. */
+    fun hideBoxIfShown() {
+        try {
+            onMain { hideBoxOnMain() }
+        } catch (e: Exception) {
+            // ignore
+        }
+    }
+
     // ------------------------------------------------------------------ keys
 
     fun pressKey(raw: String): HandsOutcome {
@@ -435,11 +683,14 @@ class BuffyHandsService : AccessibilityService() {
 
         fun current(): BuffyHandsService? = instance
 
-        /** Hide the pointer ring when Mike turns the Buffy Hands switch off. */
+        /** Hide the pointer ring and the Buffy box when Mike turns the Buffy Hands switch off. */
         fun hidePointerIfRunning() {
             val s = instance ?: return
             try {
-                s.onMain { s.hideRingNow() }
+                s.onMain {
+                    s.hideRingNow()
+                    s.hideBoxOnMain()
+                }
             } catch (e: Exception) {
                 // ignore
             }
