@@ -44,21 +44,30 @@ class BridgeRunner(
         queue.shutdown()
     }
 
-    /** Safe to call from any thread. Polling stops when the app goes to the background. */
-    fun poll() {
-        if (stopped) return
+    /** Safe to call from any thread. onDone runs after the poll finishes or is skipped. */
+    fun poll(onDone: (() -> Unit)? = null) {
+        if (stopped) {
+            onDone?.invoke()
+            return
+        }
         try {
             queue.execute {
-                if (stopped) return@execute
                 try {
-                    doPoll()
-                } catch (e: Exception) {
-                    prefs.setBridgeError(e.message ?: e.javaClass.simpleName)
+                    if (!stopped) {
+                        try {
+                            doPoll()
+                        } catch (e: Exception) {
+                            prefs.setBridgeError(e.message ?: e.javaClass.simpleName)
+                        }
+                        host.onBridgeChanged()
+                    }
+                } finally {
+                    onDone?.invoke()
                 }
-                host.onBridgeChanged()
             }
         } catch (e: Exception) {
             // executor already shut down
+            onDone?.invoke()
         }
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.McpDot
+import com.michaellearns.obsidiancore.core.McpPoll
 import com.michaellearns.obsidiancore.core.Mode
 import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.ToolPermission
@@ -72,6 +73,16 @@ class Prefs(context: Context) {
     }
     fun unregisterListener(l: SharedPreferences.OnSharedPreferenceChangeListener) {
         sp.unregisterOnSharedPreferenceChangeListener(l)
+    }
+
+    // ---- background MCP listening (v0.5.0) ----
+    fun backgroundOn(): Boolean = sp.getBoolean(McpPoll.BG_KEY, true)
+    fun setBackgroundOn(on: Boolean) {
+        sp.edit().putBoolean(McpPoll.BG_KEY, on).apply()
+    }
+    fun notifAsked(): Boolean = sp.getBoolean(McpPoll.NOTIF_ASKED_KEY, false)
+    fun setNotifAsked(asked: Boolean) {
+        sp.edit().putBoolean(McpPoll.NOTIF_ASKED_KEY, asked).apply()
     }
 
     fun toolAllowed(toolId: String): Boolean = sp.getBoolean("vault_allow_$toolId", true)
