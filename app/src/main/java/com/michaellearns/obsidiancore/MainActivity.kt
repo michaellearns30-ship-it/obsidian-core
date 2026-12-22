@@ -38,6 +38,7 @@ import com.michaellearns.obsidiancore.core.AppInfo
 import com.michaellearns.obsidiancore.core.AppSearch
 import com.michaellearns.obsidiancore.core.GestureKind
 import com.michaellearns.obsidiancore.core.Gestures
+import com.michaellearns.obsidiancore.core.HiddenApps
 import com.michaellearns.obsidiancore.core.GestureTrigger
 import com.michaellearns.obsidiancore.core.MathEval
 import com.michaellearns.obsidiancore.core.McpPoll
@@ -145,6 +146,10 @@ class MainActivity : Activity(), BridgeHost {
 
     override fun onResume() {
         super.onResume()
+        // Reload installed apps so a hidden or unhidden app updates at once.
+        appsList = Apps.load(this)
+        appByPkg = appsList.associateBy { it.pkg }
+        refreshPinned()
         refreshMcpChip()
     }
 
@@ -479,7 +484,8 @@ class MainActivity : Activity(), BridgeHost {
         val cellWidth = ((resources.displayMetrics.widthPixels - dp(24)) / GRID_COLUMNS).coerceAtLeast(dp(60))
 
         gridContainer.removeAllViews()
-        val pins = prefs.pinned(mode).filter { appByPkg.containsKey(it) }
+        val hidden = prefs.hiddenApps()
+        val pins = prefs.pinned(mode).filter { appByPkg.containsKey(it) && it !in hidden }
         for (pkg in pins) {
             val app = appByPkg[pkg] ?: continue
             val cell = makeAppCell(app, cellWidth) {
@@ -492,7 +498,7 @@ class MainActivity : Activity(), BridgeHost {
         }
 
         dockContainer.removeAllViews()
-        val docks = prefs.dock(mode).filter { appByPkg.containsKey(it) }
+        val docks = prefs.dock(mode).filter { appByPkg.containsKey(it) && it !in hidden }
         for (pkg in docks) {
             val app = appByPkg[pkg] ?: continue
             val cell = makeAppCell(app, cellWidth) {
@@ -641,7 +647,7 @@ class MainActivity : Activity(), BridgeHost {
         }
 
         val limit = if (query.isBlank()) 200 else 40
-        val list = AppSearch.filter(appsList, query, limit)
+        val list = AppSearch.filter(HiddenApps.filter(appsList, prefs.hiddenApps()), query, limit)
         if (list.isEmpty()) {
             val tv = Ui.text(this, "No app found for \"$query\".", 14f, Ui.MUTED)
             tv.setPadding(dp(12), dp(14), dp(12), dp(14))
@@ -699,7 +705,9 @@ class MainActivity : Activity(), BridgeHost {
         when (action.kind) {
             GestureKind.OPEN_APP -> {
                 val app = appByPkg[action.value]
-                if (app != null) {
+                if (app != null && HiddenApps.isHidden(action.value, prefs.hiddenApps())) {
+                    Toast.makeText(this, "${app.label} is hidden. Open it from the hidden list.", Toast.LENGTH_SHORT).show()
+                } else if (app != null) {
                     openApp(app)
                 } else if (!Apps.launch(this, action.value)) {
                     Toast.makeText(this, "That app is not installed.", Toast.LENGTH_SHORT).show()
