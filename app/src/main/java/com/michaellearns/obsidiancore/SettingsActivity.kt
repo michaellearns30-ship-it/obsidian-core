@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.os.Bundle
 import android.view.Gravity
@@ -17,6 +18,8 @@ import android.widget.TextView
 import android.widget.Toast
 import com.michaellearns.obsidiancore.core.AppSearch
 import com.michaellearns.obsidiancore.core.Backup
+import com.michaellearns.obsidiancore.core.Folder
+import com.michaellearns.obsidiancore.core.Folders
 import com.michaellearns.obsidiancore.core.GestureAction
 import com.michaellearns.obsidiancore.core.GestureKind
 import com.michaellearns.obsidiancore.core.GestureTrigger
@@ -81,7 +84,7 @@ class SettingsActivity : Activity() {
         container.removeAllViews()
 
         // Header
-        val back = Ui.text(this, "‹  Back to home", 14f, Ui.MUTED, true)
+        val back = Ui.text(this, "\u2039  Back to home", 14f, Ui.MUTED, true)
         back.setPadding(0, dp(8), 0, dp(8))
         back.setOnClickListener { finish() }
         container.addView(back)
@@ -109,7 +112,7 @@ class SettingsActivity : Activity() {
         explain.setPadding(0, 0, 0, dp(12))
         container.addView(explain)
 
-        val vaultBtn = Ui.text(this, "OPEN MCP VAULT  ▸  master, link, checkboxes, pauses", 12f, Ui.NUMERAL, true)
+        val vaultBtn = Ui.text(this, "OPEN MCP VAULT  \u25b8  master, link, checkboxes, pauses", 12f, Ui.NUMERAL, true)
         vaultBtn.setPadding(dp(12), dp(12), dp(12), dp(12))
         vaultBtn.background = Ui.rounded(this, Ui.SLATE, Ui.CRIMSON, 12)
         vaultBtn.setOnClickListener { startActivity(Intent(this, VaultActivity::class.java)) }
@@ -201,7 +204,7 @@ class SettingsActivity : Activity() {
 
                 val meta = Ui.text(
                     this,
-                    fmt.format(Date(entry.ts)) + "  ·  from " + entry.from.ifBlank { "unknown" },
+                    fmt.format(Date(entry.ts)) + "  \u00b7  from " + entry.from.ifBlank { "unknown" },
                     11f, Ui.DIM
                 )
                 meta.setPadding(0, dp(2), 0, 0)
@@ -227,6 +230,10 @@ class SettingsActivity : Activity() {
         sectionLabel("LOOK")
         addLookSection()
 
+        // ---- folders ----
+        sectionLabel("FOLDERS")
+        addFoldersSection()
+
         // ---- gestures ----
         sectionLabel("GESTURES")
         addGesturesSection()
@@ -246,7 +253,7 @@ class SettingsActivity : Activity() {
             this,
             "Export saves every setting in this launcher to one JSON file: modes, pins, dock apps, " +
                 "app categories, MCP vault settings, floating button and its place, background " +
-                "listening, Buffy Hands, icon size, gestures, the hidden app list and the salted PIN hash " +
+                "listening, Buffy Hands, icon size, folders, gestures, the hidden app list and the salted PIN hash " +
                 "with its salt (never the PIN digits). Notes are not included. The MCP token is " +
                 "not included. Import reads a backup file and replaces your current settings.",
             12.5f, Ui.MUTED
@@ -393,6 +400,278 @@ class SettingsActivity : Activity() {
         note.setLineSpacing(0f, 1.1f)
         note.setPadding(0, dp(6), 0, dp(6))
         container.addView(note)
+    }
+
+    // ---- folders (v0.11.0) ----
+
+    private fun addFoldersSection() {
+        val folders = prefs.folders()
+
+        val note = Ui.text(
+            this,
+            "Folders show at the top of the app drawer as one row each. Tap a folder to open its apps. " +
+                "The apps stay installed; deleting a folder never deletes an app. " +
+                "A hidden app in a folder stays hidden.",
+            12.5f, Ui.MUTED
+        )
+        note.setLineSpacing(0f, 1.1f)
+        note.setPadding(0, 0, 0, dp(10))
+        container.addView(note)
+
+        val newBtn = Ui.text(this, "NEW FOLDER", 12f, Ui.NUMERAL, true)
+        newBtn.letterSpacing = 0.06f
+        newBtn.gravity = Gravity.CENTER
+        newBtn.setPadding(dp(12), dp(12), dp(12), dp(12))
+        newBtn.background = Ui.rounded(this, Ui.SLATE_LIGHT, Ui.CRIMSON, 12)
+        newBtn.setOnClickListener { newFolderDialog() }
+        val nlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        nlp.bottomMargin = dp(10)
+        container.addView(newBtn, nlp)
+
+        if (folders.isEmpty()) {
+            val none = Ui.text(this, "No folders yet.", 13f, Ui.MUTED)
+            none.setPadding(0, dp(2), 0, dp(8))
+            container.addView(none)
+            return
+        }
+
+        val installed = try {
+            Apps.load(this)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val installedPkgs = installed.map { it.pkg }.toSet()
+        val byPkg = installed.associateBy { it.pkg }
+        val hidden = prefs.hiddenApps()
+
+        for ((index, folder) in folders.withIndex()) {
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setPadding(dp(14), dp(12), dp(14), dp(12))
+            card.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+
+            val head = LinearLayout(this)
+            head.orientation = LinearLayout.HORIZONTAL
+            head.gravity = Gravity.CENTER_VERTICAL
+            val name = Ui.text(this, folder.name, 16f, Ui.NUMERAL, true)
+            name.maxLines = 1
+            name.ellipsize = TextUtils.TruncateAt.END
+            head.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val shownPkgs = Folders.visiblePkgs(folder, installedPkgs, hidden)
+            val count = Ui.text(this, Folders.countLabel(shownPkgs.size), 12f, Ui.MUTED, true)
+            head.addView(count)
+            card.addView(head)
+
+            val appsText = if (shownPkgs.isEmpty()) {
+                "No apps shown."
+            } else {
+                shownPkgs.map { byPkg[it]?.label ?: it }.joinToString(", ")
+            }
+            val appsLine = Ui.text(this, appsText, 12.5f, Ui.MUTED)
+            appsLine.setLineSpacing(0f, 1.1f)
+            appsLine.setPadding(0, dp(4), 0, 0)
+            card.addView(appsLine)
+
+            val hint = Ui.text(this, "Long-press to rename, change apps or delete.", 11f, Ui.DIM)
+            hint.setPadding(0, dp(6), 0, 0)
+            card.addView(hint)
+
+            card.setOnLongClickListener {
+                folderActionsDialog(index, folder)
+                true
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(8)
+            container.addView(card, lp)
+        }
+    }
+
+    private fun folderActionsDialog(index: Int, folder: Folder) {
+        val labels = arrayOf("RENAME", "CHANGE APPS", "DELETE")
+        AlertDialog.Builder(this)
+            .setTitle(folder.name)
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> renameFolderDialog(index, folder)
+                    1 -> changeFolderAppsDialog(index, folder)
+                    2 -> deleteFolderDialog(index, folder)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun nameInput(text: String): EditText {
+        val input = EditText(this)
+        input.hint = "Folder name"
+        input.setSingleLine(true)
+        input.setTextColor(Ui.NUMERAL)
+        input.setHintTextColor(Ui.DIM)
+        input.setTextSize(16f)
+        input.inputType = InputType.TYPE_CLASS_TEXT
+        if (text.isNotEmpty()) input.setText(text)
+        input.setPadding(dp(16), dp(12), dp(16), dp(12))
+        return input
+    }
+
+    private fun newFolderDialog() {
+        val input = nameInput("")
+        val wrap = LinearLayout(this)
+        wrap.setPadding(dp(20), dp(8), dp(20), 0)
+        wrap.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("New folder")
+            .setMessage("Pick a name, then pick its apps. Up to ${Folders.MAX_NAME_LEN} characters.")
+            .setView(wrap)
+            .setPositiveButton("Next", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            val name = Folders.cleanName(input.text.toString())
+            if (name == null) {
+                Toast.makeText(this, "Type a name of 1 to ${Folders.MAX_NAME_LEN} characters.", Toast.LENGTH_LONG).show()
+            } else {
+                dlg.dismiss()
+                folderAppsDialog("Apps in $name", emptyList()) { picked ->
+                    val out = Folders.create(prefs.folders(), name, picked)
+                    if (out == null) {
+                        Toast.makeText(this, "Could not save the folder. The folder list may be full.", Toast.LENGTH_LONG).show()
+                    } else {
+                        prefs.setFolders(out)
+                        render()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renameFolderDialog(index: Int, folder: Folder) {
+        val input = nameInput(folder.name)
+        val wrap = LinearLayout(this)
+        wrap.setPadding(dp(20), dp(8), dp(20), 0)
+        wrap.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        AlertDialog.Builder(this)
+            .setTitle("Rename folder")
+            .setView(wrap)
+            .setPositiveButton("Save") { _, _ ->
+                val out = Folders.rename(prefs.folders(), index, input.text.toString())
+                if (out == null) {
+                    Toast.makeText(this, "Type a name of 1 to ${Folders.MAX_NAME_LEN} characters.", Toast.LENGTH_LONG).show()
+                } else {
+                    prefs.setFolders(out)
+                    render()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun changeFolderAppsDialog(index: Int, folder: Folder) {
+        folderAppsDialog("Apps in ${folder.name}", folder.apps) { picked ->
+            val out = Folders.changeApps(prefs.folders(), index, picked)
+            if (out != null) {
+                prefs.setFolders(out)
+                render()
+            }
+        }
+    }
+
+    private fun deleteFolderDialog(index: Int, folder: Folder) {
+        AlertDialog.Builder(this)
+            .setTitle("Delete folder")
+            .setMessage("Delete the folder \"${folder.name}\"? The apps stay installed.")
+            .setPositiveButton("Delete") { _, _ ->
+                prefs.setFolders(Folders.delete(prefs.folders(), index))
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Searchable app list with a checkbox each. Calls onSave with the picked packages. */
+    private fun folderAppsDialog(title: String, initial: List<String>, onSave: (List<String>) -> Unit) {
+        val checked = LinkedHashSet<String>(initial)
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(12), dp(8), dp(12), dp(4))
+
+        val input = EditText(this)
+        input.hint = "Search apps"
+        input.setSingleLine(true)
+        input.setTextColor(Ui.NUMERAL)
+        input.setHintTextColor(Ui.DIM)
+        input.setTextSize(15f)
+        input.inputType = InputType.TYPE_CLASS_TEXT
+        col.addView(input)
+
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        val scroll = ScrollView(this)
+        scroll.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        col.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)))
+
+        val hidden = prefs.hiddenApps()
+        val allApps = try {
+            Apps.load(this)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val visibleApps = allApps.filter { it.pkg !in hidden }
+
+        fun fill(query: String) {
+            list.removeAllViews()
+            val found = AppSearch.filter(visibleApps, query, 200)
+            if (found.isEmpty()) {
+                val none = Ui.text(this, "No app found.", 13f, Ui.MUTED)
+                none.setPadding(dp(4), dp(12), dp(4), dp(12))
+                list.addView(none)
+                return
+            }
+            for (app in found) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(dp(4), dp(10), dp(4), dp(10))
+
+                val inFolder = app.pkg in checked
+                val box = Ui.text(
+                    this,
+                    if (inFolder) "[x]" else "[ ]",
+                    15f,
+                    if (inFolder) Ui.CRIMSON_BRIGHT else Ui.DIM,
+                    true
+                )
+                box.setPadding(0, 0, dp(10), 0)
+                row.addView(box)
+
+                val label = Ui.text(this, app.label, 15f, Ui.TEXT)
+                row.addView(label)
+
+                row.setOnClickListener {
+                    val nowIn = app.pkg !in checked
+                    if (nowIn) checked.add(app.pkg) else checked.remove(app.pkg)
+                    box.text = if (nowIn) "[x]" else "[ ]"
+                    box.setTextColor(if (nowIn) Ui.CRIMSON_BRIGHT else Ui.DIM)
+                }
+                list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+        }
+        fill("")
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                fill(s?.toString() ?: "")
+            }
+        })
+
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(col)
+            .setPositiveButton("Save") { _, _ -> onSave(checked.toList()) }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ---- home screen gestures (v0.8.0) ----
