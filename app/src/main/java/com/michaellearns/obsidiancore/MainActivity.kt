@@ -56,6 +56,7 @@ class MainActivity : Activity(), BridgeHost {
     private lateinit var executor: ToolExecutor
     private lateinit var ring: RingView
     private lateinit var gridContainer: GridLayout
+    private lateinit var gridScroll: ScrollView
     private lateinit var dockContainer: LinearLayout
     private lateinit var hintText: TextView
     private lateinit var searchOverlay: FrameLayout
@@ -252,10 +253,10 @@ class MainActivity : Activity(), BridgeHost {
         hintText.setPadding(dp(8), dp(2), dp(8), dp(6))
         bottom.addView(hintText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Pinned grid (up to 12, 4 columns)
+        // Pinned grid (up to 12, 4 columns). Height follows the icon size.
         gridContainer = GridLayout(this)
         gridContainer.columnCount = GRID_COLUMNS
-        val gridScroll = ScrollView(this)
+        gridScroll = ScrollView(this)
         gridScroll.isVerticalScrollBarEnabled = false
         gridScroll.addView(gridContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bottom.addView(gridScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(GRID_HEIGHT_DP)))
@@ -484,6 +485,10 @@ class MainActivity : Activity(), BridgeHost {
         val cellWidth = ((resources.displayMetrics.widthPixels - dp(24)) / GRID_COLUMNS).coerceAtLeast(dp(60))
 
         gridContainer.removeAllViews()
+        val look = prefs.iconSize()
+        val glp = gridScroll.layoutParams
+        glp.height = dp(look.gridHeightDp)
+        gridScroll.layoutParams = glp
         val hidden = prefs.hiddenApps()
         val pins = prefs.pinned(mode).filter { appByPkg.containsKey(it) && it !in hidden }
         for (pkg in pins) {
@@ -518,6 +523,7 @@ class MainActivity : Activity(), BridgeHost {
     }
 
     private fun makeAppCell(app: AppInfo, cellWidth: Int, onLong: () -> Unit): LinearLayout {
+        val look = prefs.iconSize()
         val cell = LinearLayout(this)
         cell.orientation = LinearLayout.VERTICAL
         cell.gravity = Gravity.CENTER_HORIZONTAL
@@ -526,9 +532,9 @@ class MainActivity : Activity(), BridgeHost {
         val iv = ImageView(this)
         val icon = Apps.icon(this, app.pkg)
         if (icon != null) iv.setImageDrawable(icon) else iv.setImageResource(android.R.drawable.sym_def_app_icon)
-        cell.addView(iv, LinearLayout.LayoutParams(dp(46), dp(46)))
+        cell.addView(iv, LinearLayout.LayoutParams(dp(look.gridIconDp), dp(look.gridIconDp)))
 
-        val label = Ui.text(this, app.label, 11f, Ui.TEXT)
+        val label = Ui.text(this, app.label, look.gridLabelSp, Ui.TEXT)
         label.gravity = Gravity.CENTER
         label.maxLines = 1
         label.ellipsize = TextUtils.TruncateAt.END
