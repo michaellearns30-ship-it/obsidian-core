@@ -1,8 +1,8 @@
 package com.michaellearns.obsidiancore.core
 
 /**
- * The full list of MCP tools for v1. Each one has its own permission switch.
- * read_notes is the companion of write_note (item 5 in the spec).
+ * The full list of MCP tools. v1 has six tools; v0.6.0 adds the six Buffy Hands
+ * tools. Each one has its own permission switch.
  */
 object ToolCatalog {
 
@@ -46,6 +46,48 @@ object ToolCatalog {
             id = "read_notes",
             title = "Read notes",
             summary = "List the notes saved in the launcher.",
+            args = "none",
+            defaultPermission = ToolPermission.ALLOWED
+        ),
+        ToolSpec(
+            id = "bh_tap",
+            title = "Tap a point",
+            summary = "Tap the screen at x, y in pixels through Buffy Hands.",
+            args = "x: number, y: number",
+            defaultPermission = ToolPermission.ASK
+        ),
+        ToolSpec(
+            id = "bh_swipe",
+            title = "Swipe the screen",
+            summary = "Swipe from one point to another through Buffy Hands.",
+            args = "x1, y1, x2, y2, ms optional",
+            defaultPermission = ToolPermission.ASK
+        ),
+        ToolSpec(
+            id = "bh_type",
+            title = "Type text",
+            summary = "Put text into the focused text field through Buffy Hands. Says so if the field refuses.",
+            args = "text: text to type",
+            defaultPermission = ToolPermission.ASK
+        ),
+        ToolSpec(
+            id = "bh_key",
+            title = "Press a key",
+            summary = "Send BACK, HOME, ENTER, DELETE or RECENTS through Buffy Hands.",
+            args = "key: BACK | HOME | ENTER | DELETE | RECENTS",
+            defaultPermission = ToolPermission.ASK
+        ),
+        ToolSpec(
+            id = "bh_pointer",
+            title = "Show the pointer",
+            summary = "Draw or hide the small pointer ring at x, y through Buffy Hands.",
+            args = "x, y optional, show: true | false",
+            defaultPermission = ToolPermission.ASK
+        ),
+        ToolSpec(
+            id = "bh_screen",
+            title = "Read the screen",
+            summary = "Report the screen size in pixels and the foreground app package.",
             args = "none",
             defaultPermission = ToolPermission.ALLOWED
         )
