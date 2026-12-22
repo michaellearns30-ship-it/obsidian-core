@@ -9,6 +9,11 @@ import com.michaellearns.obsidiancore.core.FloatingBackup
 import com.michaellearns.obsidiancore.core.GestureAction
 import com.michaellearns.obsidiancore.core.GestureTrigger
 import com.michaellearns.obsidiancore.core.Gestures
+import com.michaellearns.obsidiancore.core.Hidden
+import com.michaellearns.obsidiancore.core.HiddenBackup
+import com.michaellearns.obsidiancore.core.PinLock
+import com.michaellearns.obsidiancore.core.PinRecord
+import com.michaellearns.obsidiancore.core.PinTries
 import com.michaellearns.obsidiancore.core.ModeLists
 import com.michaellearns.obsidiancore.core.VaultBackup
 import com.michaellearns.obsidiancore.core.BuffyHands
@@ -299,6 +304,60 @@ class Prefs(context: Context) {
         e.apply()
     }
 
+    // ---- hidden apps and PIN (v0.9.0) ----
+
+    /** Packages hidden from the drawer, search, home grid and dock, and gesture app picker. */
+    fun hiddenApps(): Set<String> = readList("hidden_apps").toSet()
+
+    fun setHidden(pkg: String, hidden: Boolean) {
+        val cur = hiddenApps().toMutableSet()
+        if (hidden) cur.add(pkg) else cur.remove(pkg)
+        writeList("hidden_apps", cur.toList())
+    }
+
+    fun setHiddenApps(pkgs: Set<String>) {
+        writeList("hidden_apps", pkgs.toList())
+    }
+
+    /** The stored PIN record, or null when no PIN is set or the stored record is bad. */
+    fun pinRecord(): PinRecord? {
+        val hash = sp.getString("pin_hash", null) ?: return null
+        val salt = sp.getString("pin_salt", null) ?: return null
+        val rec = PinRecord(hash, salt)
+        return if (Hidden.validRecord(rec)) rec else null
+    }
+
+    fun hasPin(): Boolean = pinRecord() != null
+
+    /** Store a new PIN as a salted hash. Returns false when the PIN is not 4 to 8 digits. */
+    fun setPin(pin: String): Boolean {
+        val rec = Hidden.make(pin) ?: return false
+        sp.edit().putString("pin_hash", rec.hash).putString("pin_salt", rec.salt)
+            .putInt("pin_fails", 0).putLong("pin_locked_until", 0L).apply()
+        return true
+    }
+
+    /** Remove the PIN. Hidden apps stay hidden. */
+    fun removePin() {
+        sp.edit().remove("pin_hash").remove("pin_salt")
+            .putInt("pin_fails", 0).putLong("pin_locked_until", 0L).apply()
+    }
+
+    fun pinLock(): PinLock = PinLock(sp.getInt("pin_fails", 0), sp.getLong("pin_locked_until", 0L))
+
+    fun pinLockedUntil(): Long = sp.getLong("pin_locked_until", 0L)
+
+    /** Count one wrong PIN try and store the short wait that follows it. */
+    fun recordPinWrong(now: Long): PinLock {
+        val next = PinTries.wrong(pinLock(), now)
+        sp.edit().putInt("pin_fails", next.fails).putLong("pin_locked_until", next.lockedUntil).apply()
+        return next
+    }
+
+    fun clearPinFails() {
+        sp.edit().putInt("pin_fails", 0).putLong("pin_locked_until", 0L).apply()
+    }
+
     // ---- backup and restore (v0.7.0) ----
 
     /** Every setting Mike can change, ready to export. Notes and the MCP token are not included. */
@@ -324,7 +383,12 @@ class Prefs(context: Context) {
         handsOn = handsOn(),
         gestures = GestureTrigger.values().mapNotNull { t ->
             gesture(t)?.let { t to it }
-        }.toMap()
+        }.toMap(),
+        hidden = HiddenBackup(
+            apps = hiddenApps(),
+            pinHash = pinRecord()?.hash ?: "",
+            pinSalt = pinRecord()?.salt ?: ""
+        )
     )
 
     /** Replace every backed-up setting with the snapshot. Notes, log and bridge status stay. */
@@ -362,6 +426,19 @@ class Prefs(context: Context) {
         for (t in GestureTrigger.values()) {
             val text = Gestures.encode(snapshot.gestures[t])
             if (text.isEmpty()) e.remove(Gestures.key(t)) else e.putString(Gestures.key(t), text)
+        }
+
+        // hidden apps and the PIN record
+        e.remove("hidden_apps")
+        if (snapshot.hidden.apps.isNotEmpty()) e.putString("hidden_apps", jsonList(snapshot.hidden.apps.toList()))
+        e.remove("pin_hash")
+        e.remove("pin_salt")
+        e.putInt("pin_fails", 0)
+        e.putLong("pin_locked_until", 0L)
+        val hiddenRecord = PinRecord(snapshot.hidden.pinHash, snapshot.hidden.pinSalt)
+        if (Hidden.validRecord(hiddenRecord)) {
+            e.putString("pin_hash", hiddenRecord.hash)
+            e.putString("pin_salt", hiddenRecord.salt)
         }
         e.apply()
     }
