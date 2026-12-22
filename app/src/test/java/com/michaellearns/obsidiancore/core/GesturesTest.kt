@@ -52,7 +52,7 @@ class GesturesTest {
         assertNull(Gestures.decode("url:https://has space.com"))
         // A known kind that needs no value ignores extra text after the colon.
         assertEquals(action(GestureKind.OPEN_DRAWER), Gestures.decode("drawer:whatever"))
-        assertNull(Gestures.encode(null))
+        assertEquals("", Gestures.encode(null))
         assertEquals("", Gestures.encode(action(GestureKind.OPEN_APP, "")))
         assertEquals("", Gestures.encode(action(GestureKind.OPEN_URL, "ftp://x")))
     }
