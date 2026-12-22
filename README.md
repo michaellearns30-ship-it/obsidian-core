@@ -9,7 +9,7 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.4.0 has
+## What v0.5.0 has
 
 ### Look
 
@@ -69,8 +69,10 @@ chip next to the **APPS ▲** handle on the home screen (`MCP ON`, `MCP OFF`, `L
 
 - **Master switch** (`MCP access`): off blocks every MCP tool.
 - **Link switch** (`MCP link`): off refuses every call from other chats.
-- **Floating button** section: the on/off switch for the floating dot (default on),
-  or the overlay permission request if it is not granted yet.
+- **Background listening** section: a quiet notification line and a switch. On (default):
+  a foreground service keeps polling the MCP row every 4 seconds while you use other
+  apps. Off: the launcher still listens while it is open on screen. On Android 13+ it
+  also shows a line about the notification and a one-time **ALLOW NOTIFICATIONS** request.
 - **Pause all**: blocks all tools for 5 minutes, 15 minutes, 1 hour or 8 hours.
 - **One checkbox line per tool**: plain name (for example `Set mode`), the MCP tool id
   under it (`set_mode`), and its state: `Allowed`, `Blocked`, `Paused until HH:mm`.
@@ -105,6 +107,25 @@ A small round dot (48 dp) sits over any app, near the top-left edge.
   **OPEN DISPLAY OVER OTHER APPS SETTING** button. The dot appears after that is
   granted. Without it the launcher works exactly as in v0.3.0.
 
+### Background listening
+
+The MCP bridge polling runs in a foreground service (`McpPollService`) with a quiet
+persistent notification: **Obsidian Core MCP is listening**. It polls the same
+`obsidian-core-room` row about every 4 seconds, also when Brave or another app is on
+screen. The vault gate is unchanged and runs before every tool in the background too:
+token, master, link, pause all, per-tool checkbox and setting, and pause expiry.
+Denied calls write the same `denied` answer to the row. "Ask me" tools show the same
+Allow once / Always allow / Deny prompt over the app you are using (press Back counts
+as Deny).
+
+- Starts when the launcher runs, if MCP access, MCP link and Background listening are on.
+- Stops as soon as MCP access or MCP link is switched off in the vault.
+- Starts again after a reboot only if it was on before (the switches are stored on the phone).
+- Restarts after the system kills it (`START_STICKY`). On Android 15 the system stops
+  data-sync foreground services after 6 hours; the service then stops cleanly.
+- If you turn Background listening off, the launcher still polls while its screen is open.
+- The floating MCP dot is separate and works the same as in v0.4.0.
+
 ### Settings
 
 Settings (gear button on the command bar) has three parts:
@@ -130,6 +151,13 @@ Defaults: `launcher_status` and `read_notes` are Allowed; `set_mode`,
 - `SYSTEM_ALERT_WINDOW` (Display over other apps): needed for the floating MCP dot.
   It is asked once from the MCP Vault; without it the dot does not show and the
   rest of the launcher works as before.
+- `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_DATA_SYNC`: needed for the background
+  listening service on Android 14+.
+- `POST_NOTIFICATIONS`: needed on Android 13+ to show the quiet listening notification.
+  It is asked once from the MCP Vault, with a clear line. Without it the service still
+  listens, but the notification is hidden; the vault shows a button to open the setting.
+- `RECEIVE_BOOT_COMPLETED`: needed to start background listening again after a reboot
+  only if it was on before.
 
 No notification reading, SMS, files, contacts, screen capture, force-stop, private
 DNS or Alert Slider control.
@@ -138,9 +166,9 @@ DNS or Alert Slider control.
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.4.0-debug.apk`.
-   This build uses a new debug key. If the install is refused, uninstall v0.3.0
-   first. Uninstalling clears the vault settings and pins.
+   and tap `obsidian-core-v0.5.0-debug.apk`.
+   This build uses a new debug key. If the install is refused, uninstall v0.4.0
+   first. Uninstalling clears the vault settings and the dot's saved place.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
 3. Open the APK and install. Keep your current launcher.
 4. To try it as Home: press Home, choose **Obsidian Core** in the launcher picker
@@ -157,8 +185,9 @@ The app polls one row in the existing Supabase project. Same pattern as Blend Mo
 - Publishable key: `sb_publishable_rqTZkbcMU_wDP2Gx3bAlGA_93DZvSr8`
 - Shared token: `oc-7f3a9c2e1b6d4f80` (kept in row `data.token` and inside the app;
   every command must carry `"token": "oc-7f3a9c2e1b6d4f80"`)
-- Poll interval: every 4 seconds while an Obsidian Core screen is visible. Polling
-  stops when the app goes to the background (and when the screen is off).
+- Poll interval: every 4 seconds, run by the foreground service while Background
+  listening is on (MCP access and link on), also when another app is on screen. With
+  Background listening off, polling runs only while an Obsidian Core screen is visible.
 
 ### Row shape
 
@@ -277,7 +306,7 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.4.0)
+## Tested and not tested (v0.5.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
@@ -289,20 +318,33 @@ Tested on GitHub Actions (JVM unit tests, no phone):
   an expired tool pause or pause-all asks Mike again instead of running; an expired
   pause stays blocked when the checkbox is off; wrong token and unknown tool deny;
   everything allowed keeps the old behavior (Allowed runs, Ask asks).
-- Floating MCP dot logic: the dot and the vault switch use the same link key
-  (`mcp_link`); a short tap flips the link; the vault switch sees the new value at
-  once and the dot sees the vault switch; the dot position is clamped on screen;
-  the saved position keys round-trip.
 - Row codec: row shape, pending parsing, missing token, missing args, apply result,
   command cap, full server-to-app round trip.
 - Math and unit conversions, app search and launch matching, tool catalog contents.
 - Drawer index: A to Z sorting, category filter, query filter inside a category,
   first-letter tags with `#` last, category parsing.
-- Debug APK builds and the manifest has the `HOME` category and exactly two
-  permissions: `INTERNET` and `SYSTEM_ALERT_WINDOW`.
+- Floating MCP dot logic: the dot and the vault switch use the same link key
+  (`mcp_link`); a short tap flips the link; the vault switch sees the new value at
+  once and the dot sees the vault switch; the dot position is clamped on screen;
+  the saved position keys round-trip.
+- Background listening logic: the service runs only when master, link and the
+  Background listening switch are on; it stops when master, link or the switch is
+  off; the background gate still denies for master off, link off, checkbox off,
+  blocked tool, active pause and pause-all, asks again on expired pause, asks for
+  Ask tools, runs Allowed tools and denies a bad token.
+- Debug APK builds and the manifest has the `HOME` category and exactly six
+  permissions: `INTERNET`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`.
 
 Tested on the OnePlus 12 by Mike (v0.1.0): install, Home picker, ring with real
 20:34 / BAT 82% / TEMP 31.0°C, mode strip and command bar.
+
+Not tested on a phone in v0.3.0:
+- The MCP Vault screen: master switch, link switch, checkboxes, pause dialogs,
+  and the `MCP ON` / `MCP OFF` / `LINK OFF` chip on the home screen.
+- That a blocked tool really returns a `denied` answer to the caller.
+- That a pause that runs out brings up the Allow once / Always allow / Deny prompt.
+- The v0.2.0 ring drawing and drawer on screen (still not phone-tested).
 
 Not tested on a phone in v0.4.0:
 - Granting the overlay permission from the vault button and the dot appearing.
@@ -310,7 +352,14 @@ Not tested on a phone in v0.4.0:
 - That the vault **MCP link** switch and the home chip follow the dot.
 - Long-press to open the vault, drag to move, and that the position stays after
   a restart.
-- The v0.3.0 MCP Vault switches, pauses and denied answers (still not phone-tested).
+
+Not tested on a phone in v0.5.0:
+- The notification permission request, and the quiet listening notification showing.
+- That a test call reaches the phone while Brave or another app is on screen.
+- That switching MCP access or MCP link off stops listening, and that a reboot starts
+  it again only when it was on before.
+- The Allow once / Always allow / Deny prompt over another app.
+- The v0.4.0 floating dot, the vault switches and pauses (still not phone-tested).
 - The v0.2.0 ring drawing and drawer on screen (still not phone-tested).
 
 Mike should check those on the OnePlus 12 and report anything that fails.
