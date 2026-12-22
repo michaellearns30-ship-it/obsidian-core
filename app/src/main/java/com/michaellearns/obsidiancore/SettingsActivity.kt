@@ -20,6 +20,8 @@ import com.michaellearns.obsidiancore.core.GestureAction
 import com.michaellearns.obsidiancore.core.GestureKind
 import com.michaellearns.obsidiancore.core.GestureTrigger
 import com.michaellearns.obsidiancore.core.Gestures
+import com.michaellearns.obsidiancore.core.Hidden
+import com.michaellearns.obsidiancore.core.PinTries
 import com.michaellearns.obsidiancore.core.RowCodec
 import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.ToolPermission
@@ -223,6 +225,10 @@ class SettingsActivity : Activity() {
         sectionLabel("GESTURES")
         addGesturesSection()
 
+        // ---- hidden apps with a PIN ----
+        sectionLabel("HIDDEN APPS")
+        addHiddenSection()
+
         // ---- backup ----
         sectionLabel("BACKUP")
         val backupCard = LinearLayout(this)
@@ -234,8 +240,9 @@ class SettingsActivity : Activity() {
             this,
             "Export saves every setting in this launcher to one JSON file: modes, pins, dock apps, " +
                 "app categories, MCP vault settings, floating button and its place, background " +
-                "listening, Buffy Hands and gestures. Notes are not included. The MCP token is not " +
-                "included. Import reads a backup file and replaces your current settings.",
+                "listening, Buffy Hands, gestures, the hidden app list and the salted PIN hash " +
+                "with its salt (never the PIN digits). Notes are not included. The MCP token is " +
+                "not included. Import reads a backup file and replaces your current settings.",
             12.5f, Ui.MUTED
         )
         backupText.setLineSpacing(0f, 1.1f)
@@ -411,9 +418,10 @@ class SettingsActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .create()
 
+        val hiddenPkgs = prefs.hiddenApps()
         fun fill(query: String) {
             list.removeAllViews()
-            val found = AppSearch.filter(apps, query, 60)
+            val found = AppSearch.filter(apps.filter { it.pkg !in hiddenPkgs }, query, 60)
             if (found.isEmpty()) {
                 val none = Ui.text(this, "No app found.", 13f, Ui.MUTED)
                 none.setPadding(dp(4), dp(12), dp(4), dp(12))
@@ -472,6 +480,282 @@ class SettingsActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    // ---- hidden apps with a PIN (v0.9.0) ----
+
+    private fun hiddenCountText(n: Int): String =
+        if (n == 0) "Nothing hidden." else if (n == 1) "1 hidden app." else "$n hidden apps."
+
+    private fun addHiddenSection() {
+        val hidden = prefs.hiddenApps().toMutableSet()
+        val hasPin = prefs.hasPin()
+
+        val note = Ui.text(
+            this,
+            "Checked apps disappear from the app drawer, search results, the home grid and dock, " +
+                "and the app picker for gestures. They open only from the hidden list. " +
+                Hidden.PLAIN_NOTE,
+            12.5f, Ui.MUTED
+        )
+        note.setLineSpacing(0f, 1.1f)
+        note.setPadding(0, 0, 0, dp(10))
+        container.addView(note)
+
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.setPadding(dp(14), dp(12), dp(14), dp(12))
+        card.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+
+        val state = Ui.text(
+            this,
+            if (hasPin) "PIN set. The hidden list asks for the PIN." else Hidden.NO_PIN_MESSAGE,
+            13f,
+            if (hasPin) Ui.OK else Ui.ERROR,
+            true
+        )
+        card.addView(state)
+
+        val plain = Ui.text(
+            this,
+            "The phone stores only a salted hash of the PIN, never the digits. " +
+                "A wrong PIN adds a short wait after five tries, at most one minute.",
+            12f, Ui.DIM
+        )
+        plain.setLineSpacing(0f, 1.1f)
+        plain.setPadding(0, dp(3), 0, dp(10))
+        card.addView(plain)
+
+        fun addButton(label: String, primary: Boolean, onClick: () -> Unit) {
+            val b = Ui.text(this, label, 12f, if (primary) Ui.NUMERAL else Ui.TEXT, true)
+            b.letterSpacing = 0.06f
+            b.gravity = Gravity.CENTER
+            b.setPadding(dp(12), dp(12), dp(12), dp(12))
+            b.background = Ui.rounded(
+                this,
+                if (primary) Ui.CRIMSON else Ui.SLATE_LIGHT,
+                if (primary) 0 else Ui.STROKE,
+                12
+            )
+            b.setOnClickListener { onClick() }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(8)
+            card.addView(b, lp)
+        }
+
+        addButton(if (hasPin) "CHANGE PIN" else "SET PIN", false) {
+            if (hasPin) changePinDialog() else setPinDialog()
+        }
+        if (hasPin) {
+            addButton("REMOVE PIN", false) { removePinDialog() }
+        }
+        addButton("OPEN HIDDEN APPS", true) {
+            startActivity(Intent(this, HiddenAppsActivity::class.java))
+        }
+        val clp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        clp.bottomMargin = dp(6)
+        container.addView(card, clp)
+
+        val pickTitle = Ui.text(this, "CHOOSE HIDDEN APPS", 12f, Ui.MUTED, true)
+        pickTitle.letterSpacing = 0.08f
+        pickTitle.setPadding(0, dp(8), 0, dp(4))
+        container.addView(pickTitle)
+
+        val countLabel = Ui.text(this, hiddenCountText(hidden.size), 12f, Ui.DIM, true)
+        countLabel.setPadding(0, 0, 0, dp(6))
+        container.addView(countLabel)
+
+        val input = EditText(this)
+        input.hint = "Search apps"
+        input.setSingleLine(true)
+        input.setTextColor(Ui.NUMERAL)
+        input.setHintTextColor(Ui.DIM)
+        input.setTextSize(15f)
+        input.inputType = InputType.TYPE_CLASS_TEXT
+        input.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 12)
+        input.setPadding(dp(12), dp(10), dp(12), dp(10))
+        container.addView(input)
+
+        val allApps = try {
+            Apps.load(this)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val list = LinearLayout(this)
+        list.orientation = LinearLayout.VERTICAL
+        list.setPadding(0, dp(6), 0, 0)
+        val listScroll = ScrollView(this)
+        listScroll.isVerticalScrollBarEnabled = false
+        listScroll.addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320))
+        slp.bottomMargin = dp(10)
+        container.addView(listScroll, slp)
+
+        fun fill(query: String) {
+            list.removeAllViews()
+            val found = AppSearch.filter(allApps, query, 200)
+            if (found.isEmpty()) {
+                val none = Ui.text(this, "No app found.", 13f, Ui.MUTED)
+                none.setPadding(dp(4), dp(12), dp(4), dp(12))
+                list.addView(none)
+                return
+            }
+            for (app in found) {
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                row.setPadding(dp(4), dp(10), dp(4), dp(10))
+
+                val box = Ui.text(
+                    this,
+                    if (app.pkg in hidden) "[x]" else "[ ]",
+                    15f,
+                    if (app.pkg in hidden) Ui.CRIMSON_BRIGHT else Ui.DIM,
+                    true
+                )
+                box.setPadding(0, 0, dp(10), 0)
+                row.addView(box)
+
+                val label = Ui.text(this, app.label, 15f, Ui.TEXT)
+                row.addView(label)
+
+                row.setOnClickListener {
+                    val nowHidden = app.pkg !in hidden
+                    prefs.setHidden(app.pkg, nowHidden)
+                    if (nowHidden) hidden.add(app.pkg) else hidden.remove(app.pkg)
+                    box.text = if (nowHidden) "[x]" else "[ ]"
+                    box.setTextColor(if (nowHidden) Ui.CRIMSON_BRIGHT else Ui.DIM)
+                    countLabel.text = hiddenCountText(hidden.size)
+                }
+                list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+        }
+        fill("")
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                fill(s?.toString() ?: "")
+            }
+        })
+    }
+
+    private fun pinField(hint: String): EditText {
+        val e = EditText(this)
+        e.hint = hint
+        e.setSingleLine(true)
+        e.setTextColor(Ui.NUMERAL)
+        e.setHintTextColor(Ui.DIM)
+        e.setTextSize(16f)
+        e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        e.setPadding(dp(12), dp(10), dp(12), dp(10))
+        return e
+    }
+
+    private fun pinForm(vararg hints: String): Pair<LinearLayout, List<EditText>> {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(20), dp(8), dp(20), 0)
+        val fields = ArrayList<EditText>()
+        for (h in hints) {
+            val f = pinField(h)
+            fields.add(f)
+            col.addView(f, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        return Pair(col, fields)
+    }
+
+    /** Check the current PIN for Change PIN / Remove PIN. Returns false and shows a short message when wrong or waiting. */
+    private fun currentPinOk(typed: String): Boolean {
+        val now = System.currentTimeMillis()
+        val lock = prefs.pinLock()
+        val secs = PinTries.secondsLeft(lock, now)
+        if (!PinTries.canTry(lock, now)) {
+            Toast.makeText(this, "Wait $secs s before the next try.", Toast.LENGTH_LONG).show()
+            return false
+        }
+        if (Hidden.verify(typed, prefs.pinRecord())) return true
+        val next = prefs.recordPinWrong(now)
+        val wait = PinTries.secondsLeft(next, now)
+        val msg = if (wait > 0) "Wrong PIN. Wait $wait s before the next try." else "Wrong PIN."
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        return false
+    }
+
+    private fun setPinDialog() {
+        val (col, fields) = pinForm("PIN (4 to 8 digits)", "Type the PIN again")
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Set PIN")
+            .setMessage(
+                "Pick 4 to 8 digits. The phone stores only a salted hash, never the digits. " +
+                    "The PIN is asked before the hidden list opens. " + Hidden.PLAIN_NOTE
+            )
+            .setView(col)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            val p1 = fields[0].text.toString()
+            val p2 = fields[1].text.toString()
+            when {
+                !Hidden.validPin(p1) ->
+                    Toast.makeText(this, "Use 4 to 8 digits only.", Toast.LENGTH_LONG).show()
+                p1 != p2 ->
+                    Toast.makeText(this, "The two PINs do not match.", Toast.LENGTH_LONG).show()
+                prefs.setPin(p1) -> {
+                    dlg.dismiss()
+                    render()
+                }
+                else -> Toast.makeText(this, "Could not save the PIN.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun changePinDialog() {
+        val (col, fields) = pinForm("Current PIN", "New PIN (4 to 8 digits)", "Type the new PIN again")
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Change PIN")
+            .setView(col)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            if (!currentPinOk(fields[0].text.toString())) return@setOnClickListener
+            val p1 = fields[1].text.toString()
+            val p2 = fields[2].text.toString()
+            when {
+                !Hidden.validPin(p1) ->
+                    Toast.makeText(this, "Use 4 to 8 digits only.", Toast.LENGTH_LONG).show()
+                p1 != p2 ->
+                    Toast.makeText(this, "The two new PINs do not match.", Toast.LENGTH_LONG).show()
+                prefs.setPin(p1) -> {
+                    dlg.dismiss()
+                    render()
+                }
+                else -> Toast.makeText(this, "Could not save the PIN.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun removePinDialog() {
+        val (col, fields) = pinForm("Current PIN")
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Remove PIN")
+            .setMessage("Hidden apps stay hidden. The hidden list opens without a PIN after this.")
+            .setView(col)
+            .setPositiveButton("Remove", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dlg.show()
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            if (!currentPinOk(fields[0].text.toString())) return@setOnClickListener
+            prefs.removePin()
+            dlg.dismiss()
+            render()
+            Toast.makeText(this, "PIN removed. Hidden apps stay hidden.", Toast.LENGTH_LONG).show()
+        }
     }
 
     // ---- backup and restore (v0.7.0) ----
