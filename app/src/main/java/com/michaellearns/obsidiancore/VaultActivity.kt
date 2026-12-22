@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
+import com.michaellearns.obsidiancore.core.BuffyHands
 import com.michaellearns.obsidiancore.core.McpVault
 import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.ToolPermission
@@ -26,8 +27,8 @@ import com.michaellearns.obsidiancore.core.ToolSpec
 
 /**
  * The MCP permissions vault: master switch, link switch, background listening,
- * pause all, and one checkbox + pause control per MCP tool.
- * Real state only, stored on the phone.
+ * Buffy Hands, floating button, pause all, and one checkbox + pause control per
+ * MCP tool. Real state only, stored on the phone.
  */
 class VaultActivity : Activity() {
 
@@ -90,7 +91,7 @@ class VaultActivity : Activity() {
         prefs.expirePauses(now)
         container.removeAllViews()
 
-        val back = Ui.text(this, "‹  Back to home", 14f, Ui.MUTED, true)
+        val back = Ui.text(this, "\u2039  Back to home", 14f, Ui.MUTED, true)
         back.setPadding(0, dp(8), 0, dp(8))
         back.setOnClickListener { finish() }
         container.addView(back)
@@ -106,7 +107,7 @@ class VaultActivity : Activity() {
         sectionLabel("MASTER")
         addSwitchCard(
             title = "MCP access",
-            desc = "Master switch for all 6 MCP tools.",
+            desc = "Master switch for all MCP tools.",
             checked = prefs.mcpMaster()
         ) { on ->
             prefs.setMcpMaster(on)
@@ -137,6 +138,10 @@ class VaultActivity : Activity() {
         // ---- background listening ----
         sectionLabel("BACKGROUND LISTENING")
         addBackgroundSection()
+
+        // ---- Buffy Hands ----
+        sectionLabel("BUFFY HANDS")
+        addHandsSection()
 
         // ---- floating MCP dot ----
         sectionLabel("FLOATING BUTTON")
@@ -200,13 +205,13 @@ class VaultActivity : Activity() {
         container.addView(allCard)
 
         // ---- per tool ----
-        sectionLabel("TOOLS  ·  ONE CHECKBOX PER TOOL")
+        sectionLabel("TOOLS  \u00b7  ONE CHECKBOX PER TOOL")
         for (spec in ToolCatalog.tools) {
             addToolCard(spec, now, allPaused, allUntil)
         }
 
         // ---- link to settings/log ----
-        val settingsBtn = Ui.text(this, "OPEN REQUEST LOG & BRIDGE SETTINGS  ▸", 12f, Ui.MUTED, true)
+        val settingsBtn = Ui.text(this, "OPEN REQUEST LOG & BRIDGE SETTINGS  \u25b8", 12f, Ui.MUTED, true)
         settingsBtn.letterSpacing = 0.06f
         settingsBtn.gravity = Gravity.CENTER
         settingsBtn.setPadding(dp(12), dp(14), dp(12), dp(14))
@@ -215,6 +220,66 @@ class VaultActivity : Activity() {
         val slp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         slp.topMargin = dp(16)
         container.addView(settingsBtn, slp)
+    }
+
+    private fun addHandsSection() {
+        val serviceOn = BuffyHandsService.isEnabled()
+        addSwitchCard(
+            title = "Buffy Hands",
+            desc = "Lets the MCP caller tap, swipe, type and press keys in other apps through Android's accessibility service. It does nothing until you turn it on here and enable the accessibility service in phone settings.",
+            checked = prefs.handsOn()
+        ) { on ->
+            prefs.setHandsOn(on)
+            if (!on) BuffyHandsService.hidePointerIfRunning()
+            render()
+        }
+        val state = Ui.text(
+            this,
+            when {
+                !prefs.handsOn() && !serviceOn ->
+                    "Off: Buffy Hands switch is off, and the accessibility service is not enabled."
+                !prefs.handsOn() ->
+                    "Switch is off: hands tools are blocked. The accessibility service is enabled."
+                !serviceOn ->
+                    "Switch is on, but the accessibility service is not enabled. Turn on \"Obsidian Core Buffy Hands\" in Accessibility settings."
+                else ->
+                    "On: hands tools can tap, swipe, type, press keys and show the pointer ring."
+            },
+            12f, Ui.MUTED
+        )
+        state.setLineSpacing(0f, 1.1f)
+        state.setPadding(dp(4), dp(8), dp(4), 0)
+        container.addView(state)
+
+        val btn = Ui.text(this, "OPEN ACCESSIBILITY SETTINGS", 12f, Ui.NUMERAL, true)
+        btn.letterSpacing = 0.06f
+        btn.gravity = Gravity.CENTER
+        btn.setPadding(dp(12), dp(12), dp(12), dp(12))
+        btn.background = Ui.rounded(this, Ui.SLATE_LIGHT, Ui.CRIMSON, 10)
+        btn.setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (e: Exception) {
+                try {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                } catch (e2: Exception) {
+                    Toast.makeText(this, "Open Settings > Accessibility and turn on Obsidian Core Buffy Hands.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = dp(8)
+        lp.bottomMargin = dp(4)
+        container.addView(btn, lp)
+
+        val note = Ui.text(
+            this,
+            "In the list, find \"Obsidian Core Buffy Hands\" and turn it on. Come back here: the line above changes when the service is on.",
+            12f, Ui.MUTED
+        )
+        note.setLineSpacing(0f, 1.1f)
+        note.setPadding(dp(4), dp(6), dp(4), 0)
+        container.addView(note)
     }
 
     private fun addBackgroundSection() {
@@ -461,7 +526,7 @@ class VaultActivity : Activity() {
         val stateColor: Int
         when {
             !prefs.mcpMaster() -> {
-                stateText = "Blocked — MCP access is off"
+                stateText = "Blocked \u2014 MCP access is off"
                 stateColor = Ui.ERROR
             }
             paused -> {
@@ -472,8 +537,16 @@ class VaultActivity : Activity() {
                 stateText = "Blocked"
                 stateColor = Ui.ERROR
             }
+            BuffyHands.isHandsTool(spec.id) && !prefs.handsOn() -> {
+                stateText = "Off \u2014 Buffy Hands switch is off"
+                stateColor = Ui.ERROR
+            }
+            BuffyHands.isHandsTool(spec.id) && !BuffyHandsService.isEnabled() -> {
+                stateText = "Off \u2014 accessibility service not enabled"
+                stateColor = Ui.ERROR
+            }
             perm == ToolPermission.ASK -> {
-                stateText = "Allowed — asks each time"
+                stateText = "Allowed \u2014 asks each time"
                 stateColor = Ui.OK
             }
             else -> {
