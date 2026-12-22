@@ -10,6 +10,8 @@ import com.michaellearns.obsidiancore.core.GestureAction
 import com.michaellearns.obsidiancore.core.GestureTrigger
 import com.michaellearns.obsidiancore.core.Gestures
 import com.michaellearns.obsidiancore.core.Hidden
+import com.michaellearns.obsidiancore.core.IconSize
+import com.michaellearns.obsidiancore.core.Look
 import com.michaellearns.obsidiancore.core.HiddenBackup
 import com.michaellearns.obsidiancore.core.PinLock
 import com.michaellearns.obsidiancore.core.PinRecord
@@ -358,6 +360,14 @@ class Prefs(context: Context) {
         sp.edit().putInt("pin_fails", 0).putLong("pin_locked_until", 0L).apply()
     }
 
+    // ---- icon size (v0.10.0), default Normal ----
+
+    fun iconSize(): IconSize = Look.fromString(sp.getString(Look.KEY, null))
+
+    fun setIconSize(size: IconSize) {
+        sp.edit().putString(Look.KEY, size.id).apply()
+    }
+
     // ---- backup and restore (v0.7.0) ----
 
     /** Every setting Mike can change, ready to export. Notes and the MCP token are not included. */
@@ -388,7 +398,8 @@ class Prefs(context: Context) {
             apps = hiddenApps(),
             pinHash = pinRecord()?.hash ?: "",
             pinSalt = pinRecord()?.salt ?: ""
-        )
+        ),
+        iconSize = iconSize()
     )
 
     /** Replace every backed-up setting with the snapshot. Notes, log and bridge status stay. */
@@ -440,6 +451,7 @@ class Prefs(context: Context) {
             e.putString("pin_hash", hiddenRecord.hash)
             e.putString("pin_salt", hiddenRecord.salt)
         }
+        e.putString(Look.KEY, snapshot.iconSize.id)
         e.apply()
     }
 
