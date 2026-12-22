@@ -1,10 +1,13 @@
 package com.michaellearns.obsidiancore
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -22,8 +25,9 @@ import com.michaellearns.obsidiancore.core.ToolPermission
 import com.michaellearns.obsidiancore.core.ToolSpec
 
 /**
- * The MCP permissions vault: master switch, link switch, pause all, and one
- * checkbox + pause control per MCP tool. Real state only, stored on the phone.
+ * The MCP permissions vault: master switch, link switch, background listening,
+ * pause all, and one checkbox + pause control per MCP tool.
+ * Real state only, stored on the phone.
  */
 class VaultActivity : Activity() {
 
@@ -64,6 +68,13 @@ class VaultActivity : Activity() {
         render()
         // Starts the floating dot as soon as the overlay permission is granted.
         McpDotService.sync(this)
+        // Start or stop background listening to match the switches.
+        McpPollService.sync(this)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        render()
     }
 
     private fun dp(v: Int): Int = Ui.dp(this, v)
@@ -79,7 +90,7 @@ class VaultActivity : Activity() {
         prefs.expirePauses(now)
         container.removeAllViews()
 
-        val back = Ui.text(this, "\u2039  Back to home", 14f, Ui.MUTED, true)
+        val back = Ui.text(this, "‹  Back to home", 14f, Ui.MUTED, true)
         back.setPadding(0, dp(8), 0, dp(8))
         back.setOnClickListener { finish() }
         container.addView(back)
@@ -99,6 +110,7 @@ class VaultActivity : Activity() {
             checked = prefs.mcpMaster()
         ) { on ->
             prefs.setMcpMaster(on)
+            McpPollService.sync(this)
             render()
         }
         val masterHint = Ui.text(
@@ -118,8 +130,13 @@ class VaultActivity : Activity() {
             checked = prefs.mcpLink()
         ) { on ->
             prefs.setMcpLink(on)
+            McpPollService.sync(this)
             render()
         }
+
+        // ---- background listening ----
+        sectionLabel("BACKGROUND LISTENING")
+        addBackgroundSection()
 
         // ---- floating MCP dot ----
         sectionLabel("FLOATING BUTTON")
@@ -183,13 +200,13 @@ class VaultActivity : Activity() {
         container.addView(allCard)
 
         // ---- per tool ----
-        sectionLabel("TOOLS  \u00b7  ONE CHECKBOX PER TOOL")
+        sectionLabel("TOOLS  ·  ONE CHECKBOX PER TOOL")
         for (spec in ToolCatalog.tools) {
             addToolCard(spec, now, allPaused, allUntil)
         }
 
         // ---- link to settings/log ----
-        val settingsBtn = Ui.text(this, "OPEN REQUEST LOG & BRIDGE SETTINGS  \u25b8", 12f, Ui.MUTED, true)
+        val settingsBtn = Ui.text(this, "OPEN REQUEST LOG & BRIDGE SETTINGS  ▸", 12f, Ui.MUTED, true)
         settingsBtn.letterSpacing = 0.06f
         settingsBtn.gravity = Gravity.CENTER
         settingsBtn.setPadding(dp(12), dp(14), dp(12), dp(14))
@@ -199,6 +216,89 @@ class VaultActivity : Activity() {
         slp.topMargin = dp(16)
         container.addView(settingsBtn, slp)
     }
+
+    private fun addBackgroundSection() {
+        addSwitchCard(
+            title = "Background listening",
+            desc = "Keeps the MCP link listening while you are in other apps. A quiet notification says \"Obsidian Core MCP is listening\". Off: calls only arrive while the launcher is open on screen.",
+            checked = prefs.backgroundOn()
+        ) { on ->
+            prefs.setBackgroundOn(on)
+            McpPollService.sync(this)
+            render()
+        }
+        val state = Ui.text(
+            this,
+            when {
+                !prefs.mcpMaster() -> "Not running: MCP access is off."
+                !prefs.mcpLink() -> "Not running: MCP link is off."
+                !prefs.backgroundOn() -> "Off: the launcher still listens while it is open on screen."
+                else -> "On: checks for calls about every 4 seconds, also while you use other apps."
+            },
+            12f, Ui.MUTED
+        )
+        state.setLineSpacing(0f, 1.1f)
+        state.setPadding(dp(4), dp(8), dp(4), 0)
+        container.addView(state)
+
+        if (Build.VERSION.SDK_INT >= 33 && !notificationsGranted()) {
+            val card = LinearLayout(this)
+            card.orientation = LinearLayout.VERTICAL
+            card.setPadding(dp(14), dp(12), dp(14), dp(12))
+            card.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+
+            val line = Ui.text(
+                this,
+                "Notifications are off for Obsidian Core. The listening notification tells you the MCP link is on in the background. Allow notifications so you can see it.",
+                12.5f, Ui.MUTED
+            )
+            line.setLineSpacing(0f, 1.1f)
+            card.addView(line)
+
+            val btn = Ui.text(
+                this,
+                if (prefs.notifAsked()) "OPEN NOTIFICATION SETTINGS" else "ALLOW NOTIFICATIONS",
+                12f, Ui.NUMERAL, true
+            )
+            btn.letterSpacing = 0.06f
+            btn.gravity = Gravity.CENTER
+            btn.setPadding(dp(12), dp(12), dp(12), dp(12))
+            btn.background = Ui.rounded(this, Ui.SLATE_LIGHT, Ui.CRIMSON, 10)
+            btn.setOnClickListener {
+                if (prefs.notifAsked()) {
+                    try {
+                        startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        )
+                    } catch (e: Exception) {
+                        try {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName")
+                                )
+                            )
+                        } catch (e2: Exception) {
+                            Toast.makeText(this, "Open Settings > Apps > Obsidian Core > Notifications.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } else {
+                    prefs.setNotifAsked(true)
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+                }
+            }
+            card.addView(btn)
+
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(8)
+            container.addView(card, lp)
+        }
+    }
+
+    private fun notificationsGranted(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun addDotSection() {
         val canOverlay = Settings.canDrawOverlays(this)
@@ -361,7 +461,7 @@ class VaultActivity : Activity() {
         val stateColor: Int
         when {
             !prefs.mcpMaster() -> {
-                stateText = "Blocked \u2014 MCP access is off"
+                stateText = "Blocked — MCP access is off"
                 stateColor = Ui.ERROR
             }
             paused -> {
@@ -373,7 +473,7 @@ class VaultActivity : Activity() {
                 stateColor = Ui.ERROR
             }
             perm == ToolPermission.ASK -> {
-                stateText = "Allowed \u2014 asks each time"
+                stateText = "Allowed — asks each time"
                 stateColor = Ui.OK
             }
             else -> {
@@ -435,5 +535,9 @@ class VaultActivity : Activity() {
         t.letterSpacing = 0.14f
         t.setPadding(0, dp(16), 0, dp(6))
         container.addView(t)
+    }
+
+    companion object {
+        private const val REQ_NOTIF = 101
     }
 }
