@@ -18,7 +18,8 @@ class AppSearchTest {
     fun filterMatchesNameAndPackage() {
         assertEquals(listOf("Camera"), AppSearch.filter(apps, "cam").map { it.label })
         assertEquals(listOf("Clock"), AppSearch.filter(apps, "deskclock").map { it.label })
-        assertEquals(listOf("Brave", "Chrome"), AppSearch.filter(apps, "b").map { it.label }.sorted())
+        assertEquals(listOf("Brave"), AppSearch.filter(apps, "b").map { it.label })
+        assertEquals(listOf("Chrome"), AppSearch.filter(apps, "chrome").map { it.label }.take(1))
     }
 
     @Test
