@@ -9,7 +9,7 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.3.0 has
+## What v0.4.0 has
 
 ### Look
 
@@ -36,8 +36,6 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
   left/right anywhere on the home screen to switch. Each mode has its own pinned
   grid (up to 12 apps) and its own dock (up to 5 apps).
 - Icons and dock sit in the lower half for one-hand use.
-- Small MCP status chip next to the **APPS ▲** handle (`MCP ON`, `MCP OFF`,
-  `LINK OFF`, `MCP PAUSED`) opens the MCP Vault.
 - Command bar opens search: type an app name or package id, or type math
   (`2+3*4`, `(5+5)/2`, `2^8`) or a conversion (`10 km to mi`, `20 c to f`,
   `1 gb to mb`, `1.5 h to min`). No AI query yet (later pass).
@@ -71,6 +69,8 @@ chip next to the **APPS ▲** handle on the home screen (`MCP ON`, `MCP OFF`, `L
 
 - **Master switch** (`MCP access`): off blocks every MCP tool.
 - **Link switch** (`MCP link`): off refuses every call from other chats.
+- **Floating button** section: the on/off switch for the floating dot (default on),
+  or the overlay permission request if it is not granted yet.
 - **Pause all**: blocks all tools for 5 minutes, 15 minutes, 1 hour or 8 hours.
 - **One checkbox line per tool**: plain name (for example `Set mode`), the MCP tool id
   under it (`set_mode`), and its state: `Allowed`, `Blocked`, `Paused until HH:mm`.
@@ -84,6 +84,26 @@ link switch, active pause, tool checkbox, tool setting, then the pause-expired c
 A blocked call writes back a `denied` result whose text starts with `Denied:` and
 names the tool (for example `Denied: tool set_mode is paused until 14:30.`), and
 the tool does nothing. When everything is allowed, the 6 tools behave as before.
+
+### Floating MCP button
+
+A small round dot (48 dp) sits over any app, near the top-left edge.
+
+- **Green** (`#4C9A62`) means the MCP link is on (connected). **Gray** (`#4A4A4E`)
+  means the MCP link is off. No red.
+- **Short tap** flips the MCP link on or off. It opens no screen, drawer or vault.
+- **Long-press** opens the MCP Vault.
+- **Drag** moves the dot. The place is saved on the phone and restored after a
+  restart.
+- It reads and writes the same stored value as the vault's **MCP link** switch
+  (`Prefs.mcpLink` / `setMcpLink`, key `mcp_link`), so the dot, the vault switch and
+  the home chip always agree. There is no separate setting for the dot.
+- The dot starts when the launcher runs and the overlay permission is granted.
+  The vault's **FLOATING BUTTON** section has a **Floating button** on/off switch
+  (default on when the permission is granted).
+- If the overlay permission is not granted, the vault shows a line about it and an
+  **OPEN DISPLAY OVER OTHER APPS SETTING** button. The dot appears after that is
+  granted. Without it the launcher works exactly as in v0.3.0.
 
 ### Settings
 
@@ -106,14 +126,21 @@ Defaults: `launcher_status` and `read_notes` are Allowed; `set_mode`,
 
 ### Permissions
 
-Only `INTERNET`, needed for polling the MCP row. No notification reading, SMS,
-files, contacts, screen capture, force-stop, private DNS or Alert Slider control.
+- `INTERNET`: needed for polling the MCP row.
+- `SYSTEM_ALERT_WINDOW` (Display over other apps): needed for the floating MCP dot.
+  It is asked once from the MCP Vault; without it the dot does not show and the
+  rest of the launcher works as before.
+
+No notification reading, SMS, files, contacts, screen capture, force-stop, private
+DNS or Alert Slider control.
 
 ## Install on the OnePlus 12 (phone only)
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.3.0-debug.apk`.
+   and tap `obsidian-core-v0.4.0-debug.apk`.
+   This build uses a new debug key. If the install is refused, uninstall v0.3.0
+   first. Uninstalling clears the vault settings and pins.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
 3. Open the APK and install. Keep your current launcher.
 4. To try it as Home: press Home, choose **Obsidian Core** in the launcher picker
@@ -185,9 +212,6 @@ When the app finishes a command it writes back onto that command:
   - `error`: the tool ran but failed (for example app not found).
   - `refused` (command `status: "error"`): wrong or missing token, unknown tool,
     or the tool is Blocked. No prompt.
-  - `denied` (command `status: "error"`): a Vault block: master off, link off,
-    tool checkbox off, tool blocked, or a pause still running. The result text
-    starts with `Denied:` and names the tool. The tool does nothing.
   - `denied` (command `status: "done"`): Mike tapped Deny.
 - The app keeps at most 30 commands in the row (oldest are dropped).
 - Writes use `PATCH ...?id=eq.obsidian-core-room&version=eq.<version>` with
@@ -223,7 +247,7 @@ curl -X PATCH "https://tlkvwteyhlplrnszjhqv.supabase.co/rest/v1/workshop_ledger?
 
 | Tool | Args | Default | What it does |
 | --- | --- | --- | --- |
-| `launcher_status` | none | Allowed | Returns `mode`, `batteryPct`, `charging`, `batteryTempC`, `time`, `date`, `mcpMaster`, `mcpLink`, `tools` (each tool's state: allowed/ask/blocked/paused). |
+| `launcher_status` | none | Allowed | Returns `mode`, `batteryPct`, `charging`, `batteryTempC`, `time`, `date`, `tools` (each tool's setting). |
 | `set_mode` | `mode`: `BAY` or `FORGE` or `HOME` | Ask me | Switches the launcher mode. |
 | `launch_app` | `name`: app name or package id (keys `name`, `package`, `app` or `id` accepted) | Ask me | Opens an installed app the launcher can see. Not found returns an error that says so. |
 | `open_url` | `url`: http or https link | Ask me | Opens the link in the default browser. Other schemes are refused. |
@@ -235,8 +259,7 @@ the whole list for v1. Out of scope for now: notification reading, SMS, files,
 contacts, screen capture, force-stop, private DNS, Alert Slider.
 
 Notes are kept in the app's private storage on the phone, not in the cloud.
-Tool settings, Vault settings, pinned apps, dock and the log are also stored on
-the phone only.
+Tool settings, pinned apps, dock and the log are also stored on the phone only.
 
 ## Build
 
@@ -254,7 +277,7 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.3.0)
+## Tested and not tested (v0.4.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
@@ -266,22 +289,28 @@ Tested on GitHub Actions (JVM unit tests, no phone):
   an expired tool pause or pause-all asks Mike again instead of running; an expired
   pause stays blocked when the checkbox is off; wrong token and unknown tool deny;
   everything allowed keeps the old behavior (Allowed runs, Ask asks).
+- Floating MCP dot logic: the dot and the vault switch use the same link key
+  (`mcp_link`); a short tap flips the link; the vault switch sees the new value at
+  once and the dot sees the vault switch; the dot position is clamped on screen;
+  the saved position keys round-trip.
 - Row codec: row shape, pending parsing, missing token, missing args, apply result,
   command cap, full server-to-app round trip.
 - Math and unit conversions, app search and launch matching, tool catalog contents.
 - Drawer index: A to Z sorting, category filter, query filter inside a category,
   first-letter tags with `#` last, category parsing.
-- Debug APK builds and the manifest has the `HOME` category and only the
-  `INTERNET` permission.
+- Debug APK builds and the manifest has the `HOME` category and exactly two
+  permissions: `INTERNET` and `SYSTEM_ALERT_WINDOW`.
 
 Tested on the OnePlus 12 by Mike (v0.1.0): install, Home picker, ring with real
 20:34 / BAT 82% / TEMP 31.0°C, mode strip and command bar.
 
-Not tested on a phone in v0.3.0:
-- The MCP Vault screen: master switch, link switch, checkboxes, pause dialogs,
-  and the `MCP ON` / `MCP OFF` / `LINK OFF` chip on the home screen.
-- That a blocked tool really returns a `denied` answer to the caller.
-- That a pause that runs out brings up the Allow once / Always allow / Deny prompt.
+Not tested on a phone in v0.4.0:
+- Granting the overlay permission from the vault button and the dot appearing.
+- That the dot sits over other apps, turns gray on a tap and green on the next tap.
+- That the vault **MCP link** switch and the home chip follow the dot.
+- Long-press to open the vault, drag to move, and that the position stays after
+  a restart.
+- The v0.3.0 MCP Vault switches, pauses and denied answers (still not phone-tested).
 - The v0.2.0 ring drawing and drawer on screen (still not phone-tested).
 
 Mike should check those on the OnePlus 12 and report anything that fails.
