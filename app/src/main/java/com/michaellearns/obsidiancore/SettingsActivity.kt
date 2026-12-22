@@ -1,6 +1,7 @@
 package com.michaellearns.obsidiancore
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -59,6 +60,7 @@ class SettingsActivity : Activity() {
     private fun render() {
         container.removeAllViews()
 
+        // Header
         val back = Ui.text(this, "\u2039  Back to home", 14f, Ui.MUTED, true)
         back.setPadding(0, dp(8), 0, dp(8))
         back.setOnClickListener { finish() }
@@ -71,6 +73,7 @@ class SettingsActivity : Activity() {
         sub.setPadding(0, dp(2), 0, dp(14))
         container.addView(sub)
 
+        // ---- MCP tools ----
         sectionLabel("MCP TOOLS")
         val explain = Ui.text(
             this,
@@ -85,6 +88,14 @@ class SettingsActivity : Activity() {
         explain.setLineSpacing(0f, 1.15f)
         explain.setPadding(0, 0, 0, dp(12))
         container.addView(explain)
+
+        val vaultBtn = Ui.text(this, "OPEN MCP VAULT  \u25b8  master, link, checkboxes, pauses", 12f, Ui.NUMERAL, true)
+        vaultBtn.setPadding(dp(12), dp(12), dp(12), dp(12))
+        vaultBtn.background = Ui.rounded(this, Ui.SLATE, Ui.CRIMSON, 12)
+        vaultBtn.setOnClickListener { startActivity(Intent(this, VaultActivity::class.java)) }
+        val vlp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        vlp.bottomMargin = dp(12)
+        container.addView(vaultBtn, vlp)
 
         for (spec in ToolCatalog.tools) {
             val current = prefs.permission(spec.id) ?: ToolPermission.BLOCKED
@@ -139,6 +150,7 @@ class SettingsActivity : Activity() {
             container.addView(card, clp)
         }
 
+        // ---- recent requests ----
         sectionLabel("RECENT TOOL REQUESTS")
         val log = prefs.log()
         if (log.isEmpty()) {
@@ -191,6 +203,7 @@ class SettingsActivity : Activity() {
             }
         }
 
+        // ---- bridge ----
         sectionLabel("MCP BRIDGE")
         val bridge = LinearLayout(this)
         bridge.orientation = LinearLayout.VERTICAL
