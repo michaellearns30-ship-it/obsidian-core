@@ -9,7 +9,7 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.5.0 has
+## What v0.6.0 has
 
 ### Look
 
@@ -73,6 +73,7 @@ chip next to the **APPS ▲** handle on the home screen (`MCP ON`, `MCP OFF`, `L
   a foreground service keeps polling the MCP row every 4 seconds while you use other
   apps. Off: the launcher still listens while it is open on screen. On Android 13+ it
   also shows a line about the notification and a one-time **ALLOW NOTIFICATIONS** request.
+- **Buffy Hands** section: a line that explains the accessibility service, a **Buffy Hands** switch (default off), a line that says whether the switch and the service are on, and an **OPEN ACCESSIBILITY SETTINGS** button.
 - **Pause all**: blocks all tools for 5 minutes, 15 minutes, 1 hour or 8 hours.
 - **One checkbox line per tool**: plain name (for example `Set mode`), the MCP tool id
   under it (`set_mode`), and its state: `Allowed`, `Blocked`, `Paused until HH:mm`.
@@ -86,6 +87,34 @@ link switch, active pause, tool checkbox, tool setting, then the pause-expired c
 A blocked call writes back a `denied` result whose text starts with `Denied:` and
 names the tool (for example `Denied: tool set_mode is paused until 14:30.`), and
 the tool does nothing. When everything is allowed, the 6 tools behave as before.
+
+### Buffy Hands
+
+Buffy Hands is an Android accessibility service (`BuffyHandsService`) that lets MCP calls
+work other apps for you. It does no work until you turn on the **Buffy Hands** switch in
+the MCP Vault (default off) AND enable **Obsidian Core Buffy Hands** in phone
+Accessibility settings. The vault has an **OPEN ACCESSIBILITY SETTINGS** button.
+
+Tools (same row, same gate as the other tools, results written back the same way):
+
+| Tool | Args | Default | What it does |
+| --- | --- | --- | --- |
+| `bh_tap` | `x`, `y` in pixels | Ask me | Taps that point. Shows the pointer ring there. |
+| `bh_swipe` | `x1`, `y1`, `x2`, `y2`, `ms` optional | Ask me | Swipes from point 1 to point 2 (default 300 ms, kept 50 to 5000 ms). Shows the ring at the end point. |
+| `bh_type` | `text` | Ask me | Uses `ACTION_SET_TEXT` on the focused text field. If the field refuses, the answer says so and nothing is typed. |
+| `bh_key` | `key`: `BACK`, `HOME`, `ENTER`, `DELETE`, `RECENTS` | Ask me | Sends the matching global action or key action. |
+| `bh_pointer` | `x`, `y`, `show` | Ask me | Draws or hides the small pointer ring at that point. |
+| `bh_screen` | none | Allowed | Returns `width`, `height` in pixels and the foreground app `package`. |
+
+Every hands tool passes the same vault gate first: token, master, link, pause all,
+per-tool checkbox and setting, pause expiry. Then the Buffy Hands switch and the
+accessibility service are checked. If either is missing, the answer starts with
+`Denied:` and names the tool and the missing part (for example
+`Denied: Buffy Hands cannot run: the Buffy Hands switch is off in the MCP Vault. Tool: bh_tap.`),
+and nothing runs. The pointer ring is a small crimson ring (40 dp) drawn as an
+accessibility overlay, so it needs no extra permission and exists only while the
+service is on. Taps and swipes flash the ring for 900 ms; `bh_pointer` keeps it
+until hidden.
 
 ### Floating MCP button
 
@@ -158,6 +187,9 @@ Defaults: `launcher_status` and `read_notes` are Allowed; `set_mode`,
   listens, but the notification is hidden; the vault shows a button to open the setting.
 - `RECEIVE_BOOT_COMPLETED`: needed to start background listening again after a reboot
   only if it was on before.
+- `BIND_ACCESSIBILITY_SERVICE` is declared on the Buffy Hands accessibility service
+  (not a `uses-permission`). Android allows only the system to bind it, and it does
+  nothing until you enable it in Accessibility settings.
 
 No notification reading, SMS, files, contacts, screen capture, force-stop, private
 DNS or Alert Slider control.
@@ -166,8 +198,8 @@ DNS or Alert Slider control.
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.5.0-debug.apk`.
-   This build uses a new debug key. If the install is refused, uninstall v0.4.0
+   and tap `obsidian-core-v0.6.0-debug.apk`.
+   This build uses a new debug key. If the install is refused, uninstall v0.5.0
    first. Uninstalling clears the vault settings and the dot's saved place.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
 3. Open the APK and install. Keep your current launcher.
@@ -284,8 +316,10 @@ curl -X PATCH "https://tlkvwteyhlplrnszjhqv.supabase.co/rest/v1/workshop_ledger?
 | `read_notes` | none | Allowed | Lists the saved notes; `data.notes` is a list of `{ "text", "at" }`. |
 
 `read_notes` is the companion of `write_note` (item 5 of the spec). These six are
-the whole list for v1. Out of scope for now: notification reading, SMS, files,
-contacts, screen capture, force-stop, private DNS, Alert Slider.
+the v1 list. v0.6.0 adds the six Buffy Hands tools (`bh_tap`, `bh_swipe`, `bh_type`,
+`bh_key`, `bh_pointer`, `bh_screen`) with the same gate and the Buffy Hands switch
+plus accessibility service check. Out of scope for now: notification reading, SMS,
+files, contacts, screen capture, force-stop, private DNS, Alert Slider.
 
 Notes are kept in the app's private storage on the phone, not in the cloud.
 Tool settings, pinned apps, dock and the log are also stored on the phone only.
@@ -306,7 +340,7 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.5.0)
+## Tested and not tested (v0.6.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
@@ -332,9 +366,19 @@ Tested on GitHub Actions (JVM unit tests, no phone):
   off; the background gate still denies for master off, link off, checkbox off,
   blocked tool, active pause and pause-all, asks again on expired pause, asks for
   Ask tools, runs Allowed tools and denies a bad token.
-- Debug APK builds and the manifest has the `HOME` category and exactly six
-  permissions: `INTERNET`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`,
-  `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`.
+- Buffy Hands logic: all six hands tools are in the catalog with plain names;
+  allowed tools run and Ask tools ask when the switch and service are on; the switch
+  off denies each tool and says the switch is off; the service not enabled denies
+  each tool and says the service is not enabled; both missing names both; master
+  off, link off, checkbox off, blocked setting, active pause and pause-all deny with
+  `Denied:` and the tool id; an expired pause asks again; a bad token denies first;
+  key names parse; swipe duration defaults and clamps; points must be inside the
+  screen.
+- Debug APK builds and the manifest has the `HOME` category, exactly six
+  permissions (`INTERNET`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`),
+  the `BuffyHandsService` accessibility service, and `BIND_ACCESSIBILITY_SERVICE`
+  declared on that service.
 
 Tested on the OnePlus 12 by Mike (v0.1.0): install, Home picker, ring with real
 20:34 / BAT 82% / TEMP 31.0°C, mode strip and command bar.
@@ -361,5 +405,11 @@ Not tested on a phone in v0.5.0:
 - The Allow once / Always allow / Deny prompt over another app.
 - The v0.4.0 floating dot, the vault switches and pauses (still not phone-tested).
 - The v0.2.0 ring drawing and drawer on screen (still not phone-tested).
+
+Not tested on a phone in v0.6.0:
+- Enabling Obsidian Core Buffy Hands in Accessibility settings from the vault button.
+- The real tap, swipe, typing (ACTION_SET_TEXT), key actions and pointer ring on a phone.
+  These need a real screen and a real accessibility connection, so they cannot be tested here.
+- The vault Buffy Hands section and the hands tool lines in the vault list.
 
 Mike should check those on the OnePlus 12 and report anything that fails.
