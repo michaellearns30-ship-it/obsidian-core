@@ -36,10 +36,36 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
 
       - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle testDebugUnitTest --no-daemon --stacktrace > test-output.log 2>&1
+          CODE=$?
+          tail -n 60 test-output.log
+          if [ $CODE -ne 0 ]; then
+            {
+              echo "## Unit test step failed"
+              echo '```'
+              grep -E "^e: |FAILED|AssertionError|expected:|error:|Caused by" test-output.log | head -80 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $CODE
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle assembleDebug --no-daemon --stacktrace > build-output.log 2>&1
+          CODE=$?
+          tail -n 60 build-output.log
+          if [ $CODE -ne 0 ]; then
+            {
+              echo "## Debug APK build failed"
+              echo '```'
+              grep -E "^e: |FAILED|error:|Caused by" build-output.log | head -80 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $CODE
 
       - name: Check APK and prepare files
         run: |
@@ -71,6 +97,17 @@ jobs:
           cat "obsidian-core-v${VERSION}-debug.apk.sha256"
           ls -l
           cat permissions.txt >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            app/build/test-results/testDebugUnitTest/*.xml
+            test-output.log
+            build-output.log
+          if-no-files-found: ignore
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
