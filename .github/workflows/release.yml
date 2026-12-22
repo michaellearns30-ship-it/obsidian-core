@@ -36,7 +36,24 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
 
       - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle testDebugUnitTest --no-daemon --stacktrace > /tmp/test.log 2>&1
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            python3 - <<'EOF'
+          import glob, xml.etree.ElementTree as ET
+          for f in glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml"):
+              root = ET.parse(f).getroot()
+              for tc in root.iter("testcase"):
+                  for fail in list(tc.findall("failure")) + list(tc.findall("error")):
+                      msg = (fail.get("message") or "") + " | " + (fail.text or "")
+                      msg = " ".join(msg.split())[:900]
+                      print("::error title=%s.%s::%s" % (tc.get("classname"), tc.get("name"), msg))
+          EOF
+            grep -E "^e: |FAILED|AssertionError|expected:" /tmp/test.log | head -30
+            exit $code
+          fi
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
