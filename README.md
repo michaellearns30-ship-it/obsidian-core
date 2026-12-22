@@ -9,7 +9,7 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.9.0 has
+## What v0.10.0 has
 
 ### Look
 
@@ -29,6 +29,27 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
   when charging) and real battery temperature in °C from `BatteryManager`.
   CPU % is **not** shown: a normal app cannot read it reliably. Temperature shown is
   battery temperature, not air temperature. No decorative numbers on the ring.
+
+### Icon size (v0.10.0)
+
+Settings has a **LOOK** section with an **Icon size** row and five steps:
+**Small, Normal, Large, Bigger, Biggest**. **Normal** is the size used in v0.9.0
+and is the default.
+
+- One choice changes the icon and its label in the home grid, the dock, the
+  drawer rows and the hidden apps list together.
+- Tap a step and the LOOK section redraws at once, no restart. A short sample row
+  of three cells under the buttons shows the chosen icon and label size in place.
+- The home screen updates as soon as you go back to it.
+- Size math (5-column grid, 24 dp side padding, 4 dp gaps): on a 360 dp wide
+  screen each cell is 64 dp, so the Biggest icon (62 dp) still fits with the gaps.
+  Normal keeps today's sizes (grid icon 46 dp, label 11 sp; drawer icon 44 dp,
+  label 10.5 sp; hidden list icon 38 dp, label 15 sp).
+- Stored in `Prefs` (`icon_size`, one of `small`, `normal`, `large`, `bigger`,
+  `biggest`; a missing or bad value reads as Normal). Included in the backup
+  export and import under `settings.iconSize`. An old backup without it restores
+  with Normal and nothing skipped. A bad value is skipped and named and falls back
+  to Normal. No new permission, no new library.
 
 ### Home screen
 
@@ -157,7 +178,7 @@ as Deny).
 
 ### Settings
 
-Settings (gear button on the command bar) has six parts:
+Settings (gear button on the command bar) has seven parts:
 
 1. **MCP tools**: each tool has a three-state switch.
    - **Allowed**: the AI can run it without asking.
@@ -169,10 +190,11 @@ Settings (gear button on the command bar) has six parts:
      token is refused.
 2. **Recent tool requests**: a log of the last 40 requests and results (time, tool,
    args, status, result text).
-3. **Gestures**: three rows, one picker each (see Home screen gestures below).
-4. **Hidden apps**: PIN buttons, the hidden list button, and a searchable app list with a checkbox each (see Hidden apps with a PIN below).
-5. **Backup**: EXPORT BACKUP and IMPORT BACKUP buttons (see Backup and restore below).
-6. **MCP bridge**: row id, table, base URL, token, last poll and last error.
+3. **LOOK**: the **Icon size** row with five steps and a sample row (see Icon size above).
+4. **Gestures**: three rows, one picker each (see Home screen gestures below).
+5. **Hidden apps**: PIN buttons, the hidden list button, and a searchable app list with a checkbox each (see Hidden apps with a PIN below).
+6. **Backup**: EXPORT BACKUP and IMPORT BACKUP buttons (see Backup and restore below).
+7. **MCP bridge**: row id, table, base URL, token, last poll and last error.
 
 Defaults: `launcher_status` and `read_notes` are Allowed; `set_mode`,
 `launch_app`, `open_url` and `write_note` are Ask me. Nothing is Blocked by default.
@@ -206,7 +228,7 @@ Choices are stored on the phone in `Prefs` (`gesture_double_tap`, `gesture_two_f
 
 The Settings screen has a **BACKUP** section with two buttons. A status line under them says what happened last.
 
-- **EXPORT BACKUP** opens the phone's own save picker (`ACTION_CREATE_DOCUMENT`). Pick Drive, Downloads or any folder. The launcher writes one JSON file named `obsidian-core-backup-YYYYMMDD-HHmm.json`. The file holds: the app version, current mode, the three modes with their pinned apps and dock apps, app categories, all MCP vault settings (master, link, per-tool checkbox and setting, active pauses), the floating button on/off and its saved position, background listening on/off, Buffy Hands on/off, gestures, and hidden apps with the salted PIN hash and its salt. It does **not** hold the MCP token or the PIN digits. Notes are **not** included, and the file says so in its `notes` part.
+- **EXPORT BACKUP** opens the phone's own save picker (`ACTION_CREATE_DOCUMENT`). Pick Drive, Downloads or any folder. The launcher writes one JSON file named `obsidian-core-backup-YYYYMMDD-HHmm.json`. The file holds: the app version, current mode, the three modes with their pinned apps and dock apps, app categories, all MCP vault settings (master, link, per-tool checkbox and setting, active pauses), the floating button on/off and its saved position, background listening on/off, Buffy Hands on/off, icon size, gestures, and hidden apps with the salted PIN hash and its salt. It does **not** hold the MCP token or the PIN digits. Notes are **not** included, and the file says so in its `notes` part.
 - **IMPORT BACKUP** opens the phone's own open picker (`ACTION_OPEN_DOCUMENT`). It checks the file is an Obsidian Core backup with a version field. Then it asks one question: **"This replaces your current settings. Continue?"** On Continue it applies every known setting, syncs the dot and background services to the restored switches, and shows **"Restored 3 modes, 27 pins, 12 categories, vault settings."** (pins counts grid pins plus dock apps). If the file has unknown keys, unknown tool ids or a wrong value type, those parts are skipped and named after the count, for example `Skipped unknown settings: futureSetting.` Nothing crashes.
 - On a bad, empty or foreign file it shows **"That file is not an Obsidian Core backup."** and changes nothing.
 - No new permission, no paid service; the phone's own picker and storage access are used.
@@ -235,8 +257,8 @@ DNS or Alert Slider control.
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.9.0-debug.apk`.
-   This build uses a new debug key. If the install is refused, uninstall v0.8.0
+   and tap `obsidian-core-v0.10.0-debug.apk`.
+   This build uses a new debug key. If the install is refused, uninstall v0.9.0
    first (export your settings from Settings > BACKUP before you uninstall). After this build, export your settings from Settings > BACKUP before
    every future uninstall, then import them after the new build installs. Uninstalling clears the vault settings and the dot's saved place.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
@@ -378,7 +400,7 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.9.0)
+## Tested and not tested (v0.10.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
@@ -446,6 +468,18 @@ Tested on GitHub Actions (JVM unit tests, no phone):
   hash, missing salt or text hash is skipped and named while hidden apps restore;
   an unknown hidden key, a non-list `apps` or a bad `apps` entry is skipped; a
   non-object `hidden` is skipped; the file has no MCP token.
+- Icon size logic: the five steps exist in order with Normal as the default;
+  parsing accepts the id or the label in any case; a bad or missing value falls
+  back to Normal; storage round trip for all five steps; sizes for the grid icon
+  and label, drawer icon and label, and hidden list icon and label grow strictly
+  in order; Normal keeps v0.9.0's sizes; a 5-column grid at Biggest fits a 360 dp
+  screen with the 24 dp padding and 4 dp gaps; honest limit: Biggest does not fit
+  a 5-column grid on a 280 dp screen, but every step fits 4 columns at 300 dp;
+  hidden list sizes stay in range; backup round trip keeps each icon size; the
+  file writes plain `"iconSize":"bigger"`; an old backup without icon size (and
+  without gestures or hidden) restores with Normal and nothing skipped; a bad
+  icon size in a file (text or number) is skipped and named and falls back to
+  Normal; a label in another case is accepted; the file has no MCP token.
 - Debug APK builds and the manifest has the `HOME` category, exactly six
   permissions (`INTERNET`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`),
@@ -517,5 +551,21 @@ Not tested on a phone in v0.9.0:
 - That a backup exported on the phone carries hidden apps and the PIN hash, and
   that importing it on the phone restores them and the PIN still works.
 - The v0.8.0 gesture touch behaviour on the real screen (still not phone-tested).
+
+Not tested on a phone in v0.10.0:
+- The LOOK section on screen: the five-button Icon size row, the active highlight
+  and the hint line.
+- The sample row on the LOOK section and that it changes at once when a step is
+  tapped.
+- How each size really looks and fits on the OnePlus 12: the home grid, the dock,
+  the drawer rows and the hidden apps list at Small, Normal, Large, Bigger and
+  Biggest, and that labels do not clip or overlap.
+- That the ring does not cover a bigger icon, and that the grid scrolls cleanly at
+  Bigger and Biggest.
+- The home screen updating at once after returning from Settings.
+- A backup exported on the phone carries `iconSize`, importing it restores the
+  size, and an old backup without it restores as Normal with nothing skipped.
+- The v0.9.0 hidden apps and PIN screens (still not phone-tested); the v0.8.0
+  gesture touch behaviour (still not phone-tested).
 
 Mike should check those on the OnePlus 12 and report anything that fails.
