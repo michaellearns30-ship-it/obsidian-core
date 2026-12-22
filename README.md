@@ -9,19 +9,26 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.1.0 has
+## What v0.2.0 has
 
 ### Look
 
 - True black AMOLED background (`#000000`), obsidian slate cards (`#141418`),
   muted crimson (`#9E2A2B`) only for active/selected states.
-- Hero ring at the top: dark gothic Aztec-calendar-style ring. The numerals on the
-  ring are warm white (`#FFF8EC` time, `#F1E7D6` date, `#EADFCC` battery and
-  temperature) and are the brightest thing on the ring.
+- Hero ring at the top, drawn in code as an Aztec-style dial (no bitmap, no timer,
+  it does not rotate and redraws only when the clock or battery changes).
+  Layers from outside in: 24 starburst points, a ring of 24 small square glyph
+  cells (four cardinal cells are dim crimson), 60 minute ticks, an inner ring of
+  12 etched glyph panels, and a warm halo ring around the centre. All structure is
+  dim slate grey; the bright accent on the structure is the crimson pointer
+  at the top.
+- Centre kept as in v0.1.0, not shrunk: warm white numerals (`#FFF8EC`
+  time, `#F4EBDC` date, `#EDE3D2` battery and temperature) are the brightest
+  thing on the ring.
 - Real data only: real time, real date (`MON 21 DEC`), real battery % (with `CHG`
   when charging) and real battery temperature in °C from `BatteryManager`.
   CPU % is **not** shown: a normal app cannot read it reliably. Temperature shown is
-  battery temperature, not air temperature.
+  battery temperature, not air temperature. No decorative numbers on the ring.
 
 ### Home screen
 
@@ -36,6 +43,23 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
   to pin it to the current mode's grid or dock. Long-press a pinned icon to
   remove it.
 - Pinned apps are chosen by you; the launcher never pins or changes anything by itself.
+
+### App drawer
+
+- Open it with the **APPS ▲** handle under the mode strip, or with a swipe up on
+  the home screen. Swipe down on the drawer header or list, tap the footer, or
+  press Back to close it. It opens without the keyboard so the whole grid is visible.
+- Search field at the top filters installed apps by name or package id.
+- Category chips: **ALL, DEV, AI, 3D & AUDIO, SHOP, FAMILY**. Categories are not
+  guessed: every app starts as None, and you assign it yourself. Long-press any
+  app (in the drawer or in search) and pick **Category** to assign DEV, AI,
+  3D & AUDIO, SHOP, FAMILY or None. A chip shows only apps assigned to it.
+- Apps are grouped in A to Z sections under small crimson tags (`[ A ]`) with a
+  thin etched divider line. Real installed apps only, 4-column grid, real icons
+  and names. A small crimson dot under an icon means the app is pinned in the
+  current mode.
+- A to Z strip on the right jumps to a letter. Letters with no apps are dim.
+- Tap an app to open it. Long-press to pin it or change its category.
 
 ### Settings
 
@@ -65,7 +89,7 @@ files, contacts, screen capture, force-stop, private DNS or Alert Slider control
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.1.0-debug.apk`.
+   and tap `obsidian-core-v0.2.0-debug.apk`.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
 3. Open the APK and install. Keep your current launcher.
 4. To try it as Home: press Home, choose **Obsidian Core** in the launcher picker
@@ -184,13 +208,14 @@ the whole list for v1. Out of scope for now: notification reading, SMS, files,
 contacts, screen capture, force-stop, private DNS, Alert Slider.
 
 Notes are kept in the app's private storage on the phone, not in the cloud.
-Tool settings, pinned apps, dock and the log are also stored on the phone only.
+Tool settings, pinned apps, dock, drawer categories and the log are also stored
+on the phone only.
 
 ## Build
 
-Needs JDK 17 and Android SDK platform 35, build-tools 35.0.0. Gradle 8.7 (installed
-by `gradle/actions/setup-gradle` in CI), AGP 8.6.1, Kotlin 2.0.21, minSdk 26,
-targetSdk 35. Only test dependencies are JUnit 4 and org.json (JVM test only).
+Needs JDK 17 and Android SDK platform 35, build-tools 35.0.0. Gradle 8.7 (installed by
+`gradle/actions/setup-gradle` in CI), AGP 8.6.1, Kotlin 2.0.21, minSdk 26, targetSdk 35. Only test dependencies are
+JUnit 4 and org.json (JVM test only).
 
 ```sh
 gradle testDebugUnitTest
@@ -202,7 +227,7 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.1.0)
+## Tested and not tested (v0.2.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
@@ -211,13 +236,18 @@ Tested on GitHub Actions (JVM unit tests, no phone):
 - Row codec: row shape, pending parsing, missing token, missing args, apply result,
   command cap, full server-to-app round trip.
 - Math and unit conversions, app search and launch matching, tool catalog contents.
+- Drawer index: A to Z sorting, category filter, query filter inside a category,
+  first-letter tags with `#` last, category parsing.
 - Debug APK builds and the manifest has the `HOME` category and only the
   `INTERNET` permission.
 
-Not tested on a phone:
-- Install and Home picker on the OnePlus 12 / OxygenOS (Android 15).
-- The real ring rendering, swipe, pinning, dialogs and battery temperature readout.
-- Live polling against the Supabase row from the phone, including the Ask dialog.
-- Brave opening links and launching real apps by name.
+Tested on the OnePlus 12 by Mike (v0.1.0): install, Home picker, ring with real
+20:34 / BAT 82% / TEMP 31.0°C, mode strip and command bar.
 
-Mike should test those on the OnePlus 12 and report anything that fails.
+Not tested on a phone in v0.2.0:
+- The new ring drawing on screen.
+- Opening the drawer by handle and swipe up, closing by swipe down and Back.
+- Category assignment, chips, A to Z jump strip, drawer search.
+- That the existing MCP tools still work after this pass.
+
+Mike should check those on the OnePlus 12 and report anything that fails.
