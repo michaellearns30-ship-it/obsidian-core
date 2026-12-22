@@ -9,7 +9,7 @@ no ads, no analytics, no paid APIs. Free build on GitHub Actions.
 - It does **not** change your home screen by itself. It is a normal HOME-capable app.
   Pick it as Home yourself when you are ready (steps below).
 
-## What v0.7.0 has
+## What v0.8.0 has
 
 ### Look
 
@@ -157,7 +157,7 @@ as Deny).
 
 ### Settings
 
-Settings (gear button on the command bar) has four parts:
+Settings (gear button on the command bar) has five parts:
 
 1. **MCP tools**: each tool has a three-state switch.
    - **Allowed**: the AI can run it without asking.
@@ -169,11 +169,26 @@ Settings (gear button on the command bar) has four parts:
      token is refused.
 2. **Recent tool requests**: a log of the last 40 requests and results (time, tool,
    args, status, result text).
-3. **Backup**: EXPORT BACKUP and IMPORT BACKUP buttons (see Backup and restore below).
-4. **MCP bridge**: row id, table, base URL, token, last poll and last error.
+3. **Gestures**: three rows, one picker each (see Home screen gestures below).
+4. **Backup**: EXPORT BACKUP and IMPORT BACKUP buttons (see Backup and restore below).
+5. **MCP bridge**: row id, table, base URL, token, last poll and last error.
 
 Defaults: `launcher_status` and `read_notes` are Allowed; `set_mode`,
 `launch_app`, `open_url` and `write_note` are Ask me. Nothing is Blocked by default.
+
+### Home screen gestures (v0.8.0)
+
+Settings has a **GESTURES** section with three rows. Tap a row to pick its action:
+
+- **Double tap**: double tap on empty home screen space.
+- **Two-finger swipe up**: swipe up with two fingers on the home screen.
+- **Two-finger swipe down**: swipe down with two fingers on the home screen.
+
+Each row can be set to: **Off** (default), **Open an app** (installed app list with a search box), **Open the app drawer**, **Open search** (the command bar), **Open the MCP Vault**, **Open Settings**, or **Open a link** (a link that starts with `http://` or `https://`). A one-line hint under each row says `Not set` or what it will do, for example `Open Brave`.
+
+Gestures work only on empty home screen space. Taps on icons, the dock, the mode strip and the **APPS ▲** handle keep working as before. The one-finger swipes still work: left or right changes mode, swipe up opens the drawer. Two-finger touches are tracked separately and never reach the one-finger swipe detector, so a two-finger swipe does not change mode or open the drawer by accident.
+
+Choices are stored on the phone in `Prefs` (`gesture_double_tap`, `gesture_two_finger_up`, `gesture_two_finger_down` as short text such as `app:com.brave.browser`, `search`, `url:https://example.com`) and are part of the backup export and import under `settings.gestures`. An old v0.7.0 backup with no gestures restores normally and keeps the Off defaults. Unknown gesture keys or bad values are skipped and named. No new permission, no extra service.
 
 ### Backup and restore (v0.7.0)
 
@@ -208,10 +223,10 @@ DNS or Alert Slider control.
 
 1. On the phone, open
    `https://github.com/michaellearns30-ship-it/obsidian-core/releases/latest`
-   and tap `obsidian-core-v0.7.0-debug.apk`.
-   This build uses a new debug key. If the install is refused, uninstall v0.6.0
-   first. After this build, export your settings from Settings > BACKUP before
-   every future uninstall, then import them after the new build installs.
+   and tap `obsidian-core-v0.8.0-debug.apk`.
+   This build uses a new debug key. If the install is refused, uninstall v0.7.0
+   first (export your settings from Settings > BACKUP before you uninstall). After this build, export your settings from Settings > BACKUP before
+   every future uninstall, then import them after the new build installs. Uninstalling clears the vault settings and the dot's saved place.
 2. If Android asks, allow your browser (Brave) to install unknown apps.
 3. Open the APK and install. Keep your current launcher.
 4. To try it as Home: press Home, choose **Obsidian Core** in the launcher picker
@@ -329,15 +344,11 @@ curl -X PATCH "https://tlkvwteyhlplrnszjhqv.supabase.co/rest/v1/workshop_ledger?
 `read_notes` is the companion of `write_note` (item 5 of the spec). These six are
 the v1 list. v0.6.0 adds the six Buffy Hands tools (`bh_tap`, `bh_swipe`, `bh_type`,
 `bh_key`, `bh_pointer`, `bh_screen`) with the same gate and the Buffy Hands switch
-plus accessibility service check. v0.7.0 adds backup and restore in Settings
-(export and import one JSON file with the phone's own file picker). Out of scope
-for now: notification reading, SMS, files, contacts, screen capture, force-stop,
-private DNS, Alert Slider.
+plus accessibility service check. Out of scope for now: notification reading, SMS,
+files, contacts, screen capture, force-stop, private DNS, Alert Slider.
 
 Notes are kept in the app's private storage on the phone, not in the cloud.
 Tool settings, pinned apps, dock and the log are also stored on the phone only.
-Backup files are written where Mike chooses in the phone's file picker, and notes
-are not included in them.
 
 ## Build
 
@@ -355,7 +366,7 @@ then uploads `obsidian-core-v<version>-debug.apk` and its `.sha256` as an artifa
 and attaches them to the GitHub Release for that version. The APK is debug-signed.
 Free tier only: public repo, standard `ubuntu-latest` runner, no paid services.
 
-## Tested and not tested (v0.7.0)
+## Tested and not tested (v0.8.0)
 
 Tested on GitHub Actions (JVM unit tests, no phone):
 - Permission gate: Allowed runs, Ask asks, Blocked refuses, wrong/missing token
@@ -397,6 +408,16 @@ Tested on GitHub Actions (JVM unit tests, no phone):
   setting key is skipped and named while known settings still restore; unknown
   tool ids, an unknown permission and wrong value types are skipped; a newer file
   version still restores known settings; a minimal file uses defaults.
+- Home screen gestures logic: action encode and decode round trip for every kind
+  (app, drawer, search, vault, settings, link); Off and bad values decode to Off;
+  only http and https links are accepted; hints (`Not set`, `Open Brave`, and the
+  rest); storage round trip through the `gesture_<key>` names; a two-finger drag
+  maps only to the two-finger up/down triggers and never to the double tap, and
+  short or sideways drags do nothing; a double tap counts only with one finger;
+  backup round trip with gestures included; an old v0.7.0 backup without gestures
+  restores with no skipped names and keeps the Off defaults; unknown gesture keys
+  and bad action values are skipped and named while good ones restore; the file
+  has no MCP token.
 - Debug APK builds and the manifest has the `HOME` category, exactly six
   permissions (`INTERNET`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`,
   `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`),
@@ -443,5 +464,18 @@ Not tested on a phone in v0.7.0:
   switches and services on the phone.
 - The v0.6.0 Buffy Hands service and its tools (still not phone-tested); the real
   tap, swipe, typing, key actions and pointer ring.
+
+Not tested on a phone in v0.8.0:
+- Real touch on the phone: double tap on empty home space, two-finger swipe up and
+  two-finger swipe down.
+- That two-finger detection on the real screen does not fire the one-finger mode
+  switch or drawer swipe, and that icons, the dock, the mode strip, the APPS handle
+  and the one-finger swipes still work as before.
+- The GESTURES section on screen: the picker dialog, the app list with search, the
+  link dialog, and the hint lines.
+- That each gesture action really opens its target (app, drawer, search, vault,
+  Settings, link).
+- Backup export and import on a phone (still not phone-tested); Buffy Hands real
+  tap, swipe, typing, keys and pointer ring (still not phone-tested).
 
 Mike should check those on the OnePlus 12 and report anything that fails.
