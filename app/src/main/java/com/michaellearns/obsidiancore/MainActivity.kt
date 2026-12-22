@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.net.Uri
 import android.graphics.Typeface
 import android.os.BatteryManager
 import android.os.Build
@@ -35,6 +36,9 @@ import android.widget.Toast
 import com.michaellearns.obsidiancore.core.AppCategory
 import com.michaellearns.obsidiancore.core.AppInfo
 import com.michaellearns.obsidiancore.core.AppSearch
+import com.michaellearns.obsidiancore.core.GestureKind
+import com.michaellearns.obsidiancore.core.Gestures
+import com.michaellearns.obsidiancore.core.GestureTrigger
 import com.michaellearns.obsidiancore.core.MathEval
 import com.michaellearns.obsidiancore.core.McpPoll
 import com.michaellearns.obsidiancore.core.Mode
@@ -283,9 +287,17 @@ class MainActivity : Activity(), BridgeHost {
 
         root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Swipe left or right on the home screen to change mode
+        // One-finger swipes change mode or open the drawer. A double tap on empty
+        // space runs its gesture. Two-finger swipes are tracked separately and never
+        // reach the one-finger detector.
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (prefs.gesture(GestureTrigger.DOUBLE_TAP) == null) return false
+                if (Gestures.doubleTapTrigger(e.pointerCount) != GestureTrigger.DOUBLE_TAP) return false
+                runGesture(GestureTrigger.DOUBLE_TAP)
+                return true
+            }
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
                 if (e1 == null) return false
                 val dx = e2.x - e1.x
@@ -302,7 +314,87 @@ class MainActivity : Activity(), BridgeHost {
                 return false
             }
         })
-        column.setOnTouchListener { _, event -> detector.onTouchEvent(event) }
+
+        val twoFingerMin = dp(Gestures.MIN_SWIPE_DP).toFloat()
+        var multiTouch = false
+        var trackingTwo = false
+        var startX = 0f
+        var startY = 0f
+        var lastX = 0f
+        var lastY = 0f
+
+        fun average(e: MotionEvent, count: Int): Pair<Float, Float> {
+            val n = count.coerceIn(1, e.pointerCount)
+            var sx = 0f
+            var sy = 0f
+            for (i in 0 until n) {
+                sx += e.getX(i)
+                sy += e.getY(i)
+            }
+            return Pair(sx / n, sy / n)
+        }
+
+        column.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    multiTouch = false
+                    trackingTwo = false
+                    detector.onTouchEvent(event)
+                    true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    multiTouch = true
+                    if (event.pointerCount == 2) {
+                        val avg = average(event, 2)
+                        trackingTwo = true
+                        startX = avg.first
+                        startY = avg.second
+                        lastX = startX
+                        lastY = startY
+                    } else {
+                        trackingTwo = false
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (multiTouch) {
+                        if (trackingTwo && event.pointerCount >= 2) {
+                            val avg = average(event, 2)
+                            lastX = avg.first
+                            lastY = avg.second
+                        }
+                        true
+                    } else {
+                        detector.onTouchEvent(event)
+                    }
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (trackingTwo) {
+                        // Count the lifting finger's last place in the final average.
+                        val avg = average(event, 2)
+                        lastX = avg.first
+                        lastY = avg.second
+                        trackingTwo = false
+                        val trigger = Gestures.twoFingerSwipe(lastY - startY, lastX - startX, twoFingerMin)
+                        if (trigger != null) runGesture(trigger)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!multiTouch) detector.onTouchEvent(event)
+                    multiTouch = false
+                    trackingTwo = false
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (!multiTouch) detector.onTouchEvent(event)
+                    multiTouch = false
+                    trackingTwo = false
+                    true
+                }
+                else -> true
+            }
+        }
 
         root.addView(buildSearchOverlay(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -597,6 +689,35 @@ class MainActivity : Activity(), BridgeHost {
 
     private fun openVault() {
         startActivity(Intent(this, VaultActivity::class.java))
+    }
+
+    // ------------------------------------------------------------------ home screen gestures
+
+    /** Run the action chosen for a gesture trigger. Off does nothing. */
+    private fun runGesture(trigger: GestureTrigger) {
+        val action = prefs.gesture(trigger) ?: return
+        when (action.kind) {
+            GestureKind.OPEN_APP -> {
+                val app = appByPkg[action.value]
+                if (app != null) {
+                    openApp(app)
+                } else if (!Apps.launch(this, action.value)) {
+                    Toast.makeText(this, "That app is not installed.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            GestureKind.OPEN_DRAWER -> drawer.open()
+            GestureKind.OPEN_SEARCH -> openSearch()
+            GestureKind.OPEN_VAULT -> openVault()
+            GestureKind.OPEN_SETTINGS -> startActivity(Intent(this, SettingsActivity::class.java))
+            GestureKind.OPEN_URL -> {
+                val url = Gestures.normalizeUrl(action.value) ?: return
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Could not open the link.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private fun registerBridgeReceiver() {
