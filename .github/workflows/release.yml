@@ -53,9 +53,13 @@ jobs:
             echo "ERROR: INTERNET permission missing from APK"
             exit 1
           fi
+          if ! grep -q "android.permission.SYSTEM_ALERT_WINDOW" permissions.txt; then
+            echo "ERROR: SYSTEM_ALERT_WINDOW permission missing from APK"
+            exit 1
+          fi
           COUNT=$(grep -c "android.permission" permissions.txt || true)
-          if [ "$COUNT" -ne 1 ]; then
-            echo "ERROR: expected 1 permission (INTERNET), found $COUNT"
+          if [ "$COUNT" -ne 2 ]; then
+            echo "ERROR: expected 2 permissions (INTERNET, SYSTEM_ALERT_WINDOW), found $COUNT"
             exit 1
           fi
           if ! "$AAPT" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "android.intent.category.HOME"; then
@@ -85,7 +89,7 @@ jobs:
         run: |
           gh release view "v${VERSION}" > /dev/null 2>&1 || \
             gh release create "v${VERSION}" --target main --title "Obsidian Core v${VERSION}" \
-              --notes "Obsidian Core v${VERSION}. HOME-capable Android launcher: Aztec-style command ring with real time, date, battery percent and battery temperature, three modes (BAY, FORGE, HOME) with their own pinned grid and dock, a real app drawer (search, category chips, A to Z sections, A to Z jump strip), app search with math and unit conversion, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. New in v0.3.0: the MCP Vault with a master switch, an MCP link switch, a checkbox and temporary pause per tool, a pause-all cutoff, and real server-side enforcement that returns a denied answer naming the tool. Debug-signed APK. It does not change your home screen by itself: install it, then pick it as Home yourself. Permissions: INTERNET only. No ads, no analytics, no paid services, no fake data."
+              --notes "Obsidian Core v${VERSION}. HOME-capable Android launcher: Aztec-style command ring with real time, date, battery percent and battery temperature, three modes (BAY, FORGE, HOME) with their own pinned grid and dock, a real app drawer (search, category chips, A to Z sections, A to Z jump strip), app search with math and unit conversion, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. New in v0.4.0: a floating MCP dot over any app. Green means the MCP link is on, gray means it is off. Tap the dot to flip the link (it opens nothing); long-press for the MCP Vault. Drag to move it; the place is remembered. It writes the same MCP link value as the vault switch, so the dot, the vault and the home chip always agree. The dot needs the Display over other apps permission; the vault has a button that opens that setting, and without it the launcher works as before. The vault also has a Floating button on/off switch. Debug-signed APK (new debug key: uninstall older versions first if the install is refused). It does not change your home screen by itself: install it, then pick it as Home yourself. Permissions: INTERNET and Display over other apps. No ads, no analytics, no paid services, no fake data."
 
       - name: Attach APK to release
         env:
