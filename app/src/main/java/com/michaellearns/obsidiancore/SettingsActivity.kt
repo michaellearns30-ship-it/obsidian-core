@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -21,6 +22,7 @@ import com.michaellearns.obsidiancore.core.GestureKind
 import com.michaellearns.obsidiancore.core.GestureTrigger
 import com.michaellearns.obsidiancore.core.Gestures
 import com.michaellearns.obsidiancore.core.Hidden
+import com.michaellearns.obsidiancore.core.IconSize
 import com.michaellearns.obsidiancore.core.PinTries
 import com.michaellearns.obsidiancore.core.RowCodec
 import com.michaellearns.obsidiancore.core.ToolCatalog
@@ -79,7 +81,7 @@ class SettingsActivity : Activity() {
         container.removeAllViews()
 
         // Header
-        val back = Ui.text(this, "\u2039  Back to home", 14f, Ui.MUTED, true)
+        val back = Ui.text(this, "‹  Back to home", 14f, Ui.MUTED, true)
         back.setPadding(0, dp(8), 0, dp(8))
         back.setOnClickListener { finish() }
         container.addView(back)
@@ -107,7 +109,7 @@ class SettingsActivity : Activity() {
         explain.setPadding(0, 0, 0, dp(12))
         container.addView(explain)
 
-        val vaultBtn = Ui.text(this, "OPEN MCP VAULT  \u25b8  master, link, checkboxes, pauses", 12f, Ui.NUMERAL, true)
+        val vaultBtn = Ui.text(this, "OPEN MCP VAULT  ▸  master, link, checkboxes, pauses", 12f, Ui.NUMERAL, true)
         vaultBtn.setPadding(dp(12), dp(12), dp(12), dp(12))
         vaultBtn.background = Ui.rounded(this, Ui.SLATE, Ui.CRIMSON, 12)
         vaultBtn.setOnClickListener { startActivity(Intent(this, VaultActivity::class.java)) }
@@ -199,7 +201,7 @@ class SettingsActivity : Activity() {
 
                 val meta = Ui.text(
                     this,
-                    fmt.format(Date(entry.ts)) + "  \u00b7  from " + entry.from.ifBlank { "unknown" },
+                    fmt.format(Date(entry.ts)) + "  ·  from " + entry.from.ifBlank { "unknown" },
                     11f, Ui.DIM
                 )
                 meta.setPadding(0, dp(2), 0, 0)
@@ -221,6 +223,10 @@ class SettingsActivity : Activity() {
             }
         }
 
+        // ---- look: icon size ----
+        sectionLabel("LOOK")
+        addLookSection()
+
         // ---- gestures ----
         sectionLabel("GESTURES")
         addGesturesSection()
@@ -240,7 +246,7 @@ class SettingsActivity : Activity() {
             this,
             "Export saves every setting in this launcher to one JSON file: modes, pins, dock apps, " +
                 "app categories, MCP vault settings, floating button and its place, background " +
-                "listening, Buffy Hands, gestures, the hidden app list and the salted PIN hash " +
+                "listening, Buffy Hands, icon size, gestures, the hidden app list and the salted PIN hash " +
                 "with its salt (never the PIN digits). Notes are not included. The MCP token is " +
                 "not included. Import reads a backup file and replaces your current settings.",
             12.5f, Ui.MUTED
@@ -313,6 +319,80 @@ class SettingsActivity : Activity() {
             bridge.addView(t)
         }
         container.addView(bridge)
+    }
+
+    // ---- look: icon size (v0.10.0) ----
+
+    private fun addLookSection() {
+        val current = prefs.iconSize()
+
+        val rowTitle = Ui.text(this, "Icon size", 16f, Ui.NUMERAL, true)
+        rowTitle.setPadding(0, 0, 0, dp(6))
+        container.addView(rowTitle)
+
+        val seg = LinearLayout(this)
+        seg.orientation = LinearLayout.HORIZONTAL
+        for (size in IconSize.values()) {
+            val active = size == current
+            val b = Ui.text(this, size.label, 11f, if (active) Ui.NUMERAL else Ui.MUTED, active)
+            b.gravity = Gravity.CENTER
+            b.setPadding(0, dp(10), 0, dp(10))
+            b.background = Ui.rounded(this, if (active) Ui.CRIMSON else Ui.SLATE_LIGHT, if (active) 0 else Ui.STROKE, 10)
+            b.setOnClickListener {
+                prefs.setIconSize(size)
+                render()
+            }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            lp.setMargins(dp(2), 0, dp(2), 0)
+            seg.addView(b, lp)
+        }
+        container.addView(seg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val hint = Ui.text(
+            this,
+            if (current == IconSize.NORMAL) "Normal is the default size." else "Icon size: ${current.label}.",
+            12f, Ui.DIM, true
+        )
+        hint.setPadding(0, dp(6), 0, dp(8))
+        container.addView(hint)
+
+        // Sample row: the chosen icon and label size shown in place.
+        val sample = LinearLayout(this)
+        sample.orientation = LinearLayout.HORIZONTAL
+        sample.gravity = Gravity.CENTER
+        sample.setPadding(dp(8), dp(10), dp(8), dp(10))
+        sample.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+        val sampleIcon = try {
+            Apps.icon(this, packageName)
+        } catch (e: Exception) {
+            null
+        }
+        for (name in listOf("App", "Search", "Maps")) {
+            val cell = LinearLayout(this)
+            cell.orientation = LinearLayout.VERTICAL
+            cell.gravity = Gravity.CENTER_HORIZONTAL
+            cell.setPadding(dp(8), dp(4), dp(8), dp(4))
+            val iv = ImageView(this)
+            if (sampleIcon != null) iv.setImageDrawable(sampleIcon) else iv.setImageResource(android.R.drawable.sym_def_app_icon)
+            cell.addView(iv, LinearLayout.LayoutParams(dp(current.gridIconDp), dp(current.gridIconDp)))
+            val label = Ui.text(this, name, current.gridLabelSp, Ui.TEXT)
+            label.gravity = Gravity.CENTER
+            label.maxLines = 1
+            label.setPadding(0, dp(3), 0, 0)
+            cell.addView(label)
+            sample.addView(cell, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        container.addView(sample, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val note = Ui.text(
+            this,
+            "Changes the home grid, dock, drawer and hidden apps list together. " +
+                "The home screen updates as soon as you go back to it.",
+            12f, Ui.MUTED
+        )
+        note.setLineSpacing(0f, 1.1f)
+        note.setPadding(0, dp(6), 0, dp(6))
+        container.addView(note)
     }
 
     // ---- home screen gestures (v0.8.0) ----
