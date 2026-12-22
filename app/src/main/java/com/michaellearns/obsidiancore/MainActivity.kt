@@ -1,0 +1,578 @@
+package com.michaellearns.obsidiancore
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.BatteryManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.InputType
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.GridLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Space
+import android.widget.TextView
+import android.widget.Toast
+import com.michaellearns.obsidiancore.core.AppInfo
+import com.michaellearns.obsidiancore.core.AppSearch
+import com.michaellearns.obsidiancore.core.MathEval
+import com.michaellearns.obsidiancore.core.Mode
+import com.michaellearns.obsidiancore.core.RemoteCommand
+import com.michaellearns.obsidiancore.core.UserDecision
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+class MainActivity : Activity(), BridgeHost {
+
+    private lateinit var prefs: Prefs
+    private lateinit var executor: ToolExecutor
+    private lateinit var ring: RingView
+    private lateinit var gridContainer: GridLayout
+    private lateinit var dockContainer: LinearLayout
+    private lateinit var hintText: TextView
+    private lateinit var searchOverlay: FrameLayout
+    private lateinit var searchInput: EditText
+    private lateinit var resultsContainer: LinearLayout
+
+    private val modeButtons = HashMap<Mode, TextView>()
+    private var appsList: List<AppInfo> = emptyList()
+    private var appByPkg: Map<String, AppInfo> = emptyMap()
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val pollHandler = Handler(Looper.getMainLooper())
+    private var runner: BridgeRunner? = null
+    private var polling = false
+    private var searchOpen = false
+
+    private val pollTask = object : Runnable {
+        override fun run() {
+            if (!polling) return
+            runner?.poll()
+            pollHandler.postDelayed(this, POLL_MS)
+        }
+    }
+
+    private val clockTask = object : Runnable {
+        override fun run() {
+            refreshHero()
+            handler.postDelayed(this, CLOCK_MS)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        executor = ToolExecutor(this, prefs)
+
+        appsList = Apps.load(this)
+        appByPkg = appsList.associateBy { it.pkg }
+
+        buildUi()
+        applyMode()
+        refreshHero()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Foreground.enter()
+        startPolling()
+        handler.post(clockTask)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        handler.removeCallbacks(clockTask)
+        Foreground.leave()
+    }
+
+    override fun onDestroy() {
+        stopPolling()
+        Foreground.onAllHidden = null
+        super.onDestroy()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        applyMode()
+        refreshHero()
+    }
+
+    override fun onBackPressed() {
+        if (searchOpen) {
+            closeSearch()
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
+    }
+
+    // ------------------------------------------------------------------ UI build
+
+    private fun dp(v: Int): Int = Ui.dp(this, v)
+
+    private fun buildUi() {
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Ui.BLACK)
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            @Suppress("DEPRECATION")
+            v.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+            insets
+        }
+
+        val column = LinearLayout(this)
+        column.orientation = LinearLayout.VERTICAL
+        column.setBackgroundColor(Ui.BLACK)
+
+        ring = RingView(this)
+        column.addView(ring, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val strip = LinearLayout(this)
+        strip.orientation = LinearLayout.HORIZONTAL
+        strip.gravity = Gravity.CENTER
+        strip.setPadding(dp(12), dp(4), dp(12), dp(4))
+        for (mode in Mode.values()) {
+            val b = TextView(this)
+            b.text = mode.name
+            b.gravity = Gravity.CENTER
+            b.setTextSize(13f)
+            b.letterSpacing = 0.12f
+            b.setOnClickListener { setMode(mode) }
+            val lp = LinearLayout.LayoutParams(0, dp(42), 1f)
+            lp.setMargins(dp(4), 0, dp(4), 0)
+            strip.addView(b, lp)
+            modeButtons[mode] = b
+        }
+        column.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Space pushes the icons and dock to the lower half (one-hand reach)
+        column.addView(Space(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val bottom = LinearLayout(this)
+        bottom.orientation = LinearLayout.VERTICAL
+        bottom.setPadding(dp(12), 0, dp(12), dp(8))
+
+        hintText = Ui.text(this, "", 12f, Ui.MUTED)
+        hintText.gravity = Gravity.CENTER
+        hintText.setPadding(dp(8), dp(2), dp(8), dp(6))
+        bottom.addView(hintText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        gridContainer = GridLayout(this)
+        gridContainer.columnCount = GRID_COLUMNS
+        val gridScroll = ScrollView(this)
+        gridScroll.isVerticalScrollBarEnabled = false
+        gridScroll.addView(gridContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bottom.addView(gridScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(GRID_HEIGHT_DP)))
+
+        dockContainer = LinearLayout(this)
+        dockContainer.orientation = LinearLayout.HORIZONTAL
+        dockContainer.gravity = Gravity.CENTER
+        dockContainer.setPadding(0, dp(4), 0, dp(6))
+        bottom.addView(dockContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val barRow = LinearLayout(this)
+        barRow.orientation = LinearLayout.HORIZONTAL
+        barRow.gravity = Gravity.CENTER_VERTICAL
+
+        val commandBar = Ui.text(this, "Search apps  \u00b7  math  \u00b7  conversions", 14f, Ui.TEXT)
+        commandBar.gravity = Gravity.CENTER_VERTICAL
+        commandBar.setPadding(dp(16), 0, dp(16), 0)
+        commandBar.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+        commandBar.setOnClickListener { openSearch() }
+        barRow.addView(commandBar, LinearLayout.LayoutParams(0, dp(52), 1f))
+
+        val settingsBtn = Ui.text(this, "\u2699", 20f, Ui.NUMERAL, true)
+        settingsBtn.gravity = Gravity.CENTER
+        settingsBtn.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+        settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        val slp = LinearLayout.LayoutParams(dp(52), dp(52))
+        slp.setMargins(dp(8), 0, 0, 0)
+        barRow.addView(settingsBtn, slp)
+
+        bottom.addView(barRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        column.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        root.addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // Swipe left or right on the home screen to change mode
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                if (e1 == null) return false
+                val dx = e2.x - e1.x
+                val dy = e2.y - e1.y
+                if (Math.abs(dx) > Math.abs(dy) * 1.4f && Math.abs(dx) > dp(56)) {
+                    val cur = prefs.mode()
+                    setMode(if (dx < 0) cur.next() else cur.previous())
+                    return true
+                }
+                return false
+            }
+        })
+        column.setOnTouchListener { _, event -> detector.onTouchEvent(event) }
+
+        root.addView(buildSearchOverlay(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        setContentView(root)
+        Foreground.onAllHidden = { stopPolling() }
+    }
+
+    private fun buildSearchOverlay(): FrameLayout {
+        searchOverlay = FrameLayout(this)
+        searchOverlay.setBackgroundColor(Color.argb(250, 0, 0, 0))
+        searchOverlay.isClickable = true
+        searchOverlay.visibility = View.GONE
+
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(14), dp(12), dp(14), dp(8))
+
+        val topRow = LinearLayout(this)
+        topRow.orientation = LinearLayout.HORIZONTAL
+        topRow.gravity = Gravity.CENTER_VERTICAL
+
+        searchInput = EditText(this)
+        searchInput.hint = "Apps, or math like 12*4 or 10 km to mi"
+        searchInput.setTextColor(Ui.NUMERAL)
+        searchInput.setHintTextColor(Ui.DIM)
+        searchInput.setTextSize(16f)
+        searchInput.setSingleLine(true)
+        searchInput.inputType = InputType.TYPE_CLASS_TEXT
+        searchInput.background = Ui.rounded(this, Ui.SLATE, Ui.STROKE, 14)
+        searchInput.setPadding(dp(14), dp(12), dp(14), dp(12))
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateSearch(s?.toString() ?: "")
+            }
+        })
+        topRow.addView(searchInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val closeBtn = Ui.text(this, "CLOSE", 12f, Ui.MUTED, true)
+        closeBtn.gravity = Gravity.CENTER
+        closeBtn.setPadding(dp(12), dp(14), dp(6), dp(14))
+        closeBtn.setOnClickListener { closeSearch() }
+        topRow.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        col.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val scroll = ScrollView(this)
+        resultsContainer = LinearLayout(this)
+        resultsContainer.orientation = LinearLayout.VERTICAL
+        resultsContainer.setPadding(0, dp(8), 0, dp(8))
+        scroll.addView(resultsContainer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        col.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        searchOverlay.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return searchOverlay
+    }
+
+    // ------------------------------------------------------------------ mode + pins
+
+    private fun setMode(mode: Mode) {
+        prefs.setMode(mode)
+        applyMode()
+    }
+
+    private fun applyMode() {
+        val mode = prefs.mode()
+        for ((m, b) in modeButtons) {
+            val active = m == mode
+            b.background = Ui.rounded(this, if (active) Ui.CRIMSON else Ui.SLATE, if (active) 0 else Ui.STROKE, 12)
+            b.setTextColor(if (active) Ui.NUMERAL else Ui.MUTED)
+            b.setTypeface(if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
+        }
+        refreshPinned()
+    }
+
+    private fun refreshPinned() {
+        val mode = prefs.mode()
+        val cellWidth = ((resources.displayMetrics.widthPixels - dp(24)) / GRID_COLUMNS).coerceAtLeast(dp(60))
+
+        gridContainer.removeAllViews()
+        val pins = prefs.pinned(mode).filter { appByPkg.containsKey(it) }
+        for (pkg in pins) {
+            val app = appByPkg[pkg] ?: continue
+            val cell = makeAppCell(app, cellWidth) {
+                pinDialog(app, showGridRemove = true)
+            }
+            val lp = GridLayout.LayoutParams()
+            lp.width = cellWidth
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            gridContainer.addView(cell, lp)
+        }
+
+        dockContainer.removeAllViews()
+        val docks = prefs.dock(mode).filter { appByPkg.containsKey(it) }
+        for (pkg in docks) {
+            val app = appByPkg[pkg] ?: continue
+            val cell = makeAppCell(app, cellWidth) {
+                pinDialog(app, showDockRemove = true)
+            }
+            dockContainer.addView(cell, LinearLayout.LayoutParams(cellWidth, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+        hintText.text = when {
+            pins.isEmpty() && docks.isEmpty() ->
+                "No apps pinned in ${mode.name} yet. Open Search and long-press an app to pin it to the grid or the dock."
+            pins.isEmpty() ->
+                "Grid is empty in ${mode.name}. Long-press an app in Search to pin it here."
+            else -> ""
+        }
+        hintText.visibility = if (hintText.text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun makeAppCell(app: AppInfo, cellWidth: Int, onLong: () -> Unit): LinearLayout {
+        val cell = LinearLayout(this)
+        cell.orientation = LinearLayout.VERTICAL
+        cell.gravity = Gravity.CENTER_HORIZONTAL
+        cell.setPadding(0, dp(5), 0, dp(5))
+
+        val iv = ImageView(this)
+        val icon = Apps.icon(this, app.pkg)
+        if (icon != null) iv.setImageDrawable(icon) else iv.setImageResource(android.R.drawable.sym_def_app_icon)
+        cell.addView(iv, LinearLayout.LayoutParams(dp(46), dp(46)))
+
+        val label = Ui.text(this, app.label, 11f, Ui.TEXT)
+        label.gravity = Gravity.CENTER
+        label.maxLines = 1
+        label.ellipsize = TextUtils.TruncateAt.END
+        val llp = LinearLayout.LayoutParams(cellWidth - dp(8), ViewGroup.LayoutParams.WRAP_CONTENT)
+        llp.topMargin = dp(2)
+        cell.addView(label, llp)
+
+        cell.setOnClickListener { openApp(app) }
+        cell.setOnLongClickListener { onLong(); true }
+        return cell
+    }
+
+    private fun openApp(app: AppInfo) {
+        if (!Apps.launch(this, app.pkg)) {
+            Toast.makeText(this, "Could not open ${app.label}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun pinDialog(app: AppInfo, showGridRemove: Boolean = false, showDockRemove: Boolean = false) {
+        val mode = prefs.mode()
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+
+        if (!showGridRemove) {
+            labels.add("Pin to ${mode.name} grid")
+            actions.add {
+                prefs.pinGrid(mode, app.pkg)
+                refreshPinned()
+                Toast.makeText(this, "Pinned ${app.label} to ${mode.name} grid", Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (!showDockRemove) {
+            labels.add("Pin to ${mode.name} dock")
+            actions.add {
+                prefs.pinDock(mode, app.pkg)
+                refreshPinned()
+                Toast.makeText(this, "Pinned ${app.label} to ${mode.name} dock", Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (showGridRemove) {
+            labels.add("Remove from ${mode.name} grid")
+            actions.add {
+                prefs.unpinGrid(mode, app.pkg)
+                refreshPinned()
+            }
+        }
+        if (showDockRemove) {
+            labels.add("Remove from ${mode.name} dock")
+            actions.add {
+                prefs.unpinDock(mode, app.pkg)
+                refreshPinned()
+            }
+        }
+        labels.add("Cancel")
+
+        AlertDialog.Builder(this)
+            .setTitle(app.label)
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which < actions.size) actions[which].invoke()
+            }
+            .show()
+    }
+
+    // ------------------------------------------------------------------ search
+
+    private fun openSearch() {
+        searchOpen = true
+        searchOverlay.visibility = View.VISIBLE
+        searchInput.setText("")
+        searchInput.requestFocus()
+        updateSearch("")
+        handler.postDelayed({
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+        }, 120)
+    }
+
+    private fun closeSearch() {
+        searchOpen = false
+        searchOverlay.visibility = View.GONE
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(searchInput.windowToken, 0)
+    }
+
+    private fun updateSearch(query: String) {
+        resultsContainer.removeAllViews()
+
+        val math = MathEval.solve(query)
+        if (math != null) {
+            val tv = Ui.text(this, math, 20f, Ui.NUMERAL, true)
+            tv.setPadding(dp(16), dp(14), dp(16), dp(14))
+            tv.background = Ui.rounded(this, Ui.SLATE, Ui.CRIMSON, 14)
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.bottomMargin = dp(8)
+            resultsContainer.addView(tv, lp)
+        }
+
+        val limit = if (query.isBlank()) 200 else 40
+        val list = AppSearch.filter(appsList, query, limit)
+        if (list.isEmpty()) {
+            val tv = Ui.text(this, "No app found for \"$query\".", 14f, Ui.MUTED)
+            tv.setPadding(dp(12), dp(14), dp(12), dp(14))
+            resultsContainer.addView(tv)
+            return
+        }
+
+        for (app in list) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dp(10), dp(8), dp(10), dp(8))
+
+            val iv = ImageView(this)
+            val icon = Apps.icon(this, app.pkg)
+            if (icon != null) iv.setImageDrawable(icon) else iv.setImageResource(android.R.drawable.sym_def_app_icon)
+            row.addView(iv, LinearLayout.LayoutParams(dp(38), dp(38)))
+
+            val textCol = LinearLayout(this)
+            textCol.orientation = LinearLayout.VERTICAL
+            val name = Ui.text(this, app.label, 15f, Ui.TEXT)
+            name.maxLines = 1
+            name.ellipsize = TextUtils.TruncateAt.END
+            textCol.addView(name)
+            val pkg = Ui.text(this, app.pkg, 11f, Ui.DIM)
+            pkg.maxLines = 1
+            pkg.ellipsize = TextUtils.TruncateAt.END
+            textCol.addView(pkg)
+
+            val tlp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            tlp.leftMargin = dp(10)
+            row.addView(textCol, tlp)
+
+            row.setOnClickListener {
+                closeSearch()
+                openApp(app)
+            }
+            row.setOnLongClickListener {
+                pinDialog(app)
+                true
+            }
+            resultsContainer.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    // ------------------------------------------------------------------ hero ring
+
+    private fun refreshHero() {
+        val now = Calendar.getInstance()
+        val time = SimpleDateFormat("HH:mm", Locale.US).format(now.time)
+        val date = SimpleDateFormat("EEE dd MMM", Locale.US).format(now.time).uppercase(Locale.US)
+
+        var batteryText = ""
+        var tempText = ""
+        try {
+            val intent: Intent? = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (intent != null) {
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                if (level >= 0 && scale > 0) {
+                    val pct = Math.round(level * 100f / scale)
+                    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+                    batteryText = "BAT $pct%" + (if (charging) " CHG" else "")
+                }
+                val tenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                if (tenths != Int.MIN_VALUE && tenths > -1000) {
+                    tempText = String.format(Locale.US, "TEMP %.1f\u00b0C", tenths / 10.0)
+                }
+            }
+        } catch (e: Exception) {
+            // real data only; leave the line blank if the phone will not give it
+        }
+        ring.setData(time, date, batteryText, tempText)
+    }
+
+    // ------------------------------------------------------------------ MCP bridge
+
+    private fun startPolling() {
+        if (polling) return
+        polling = true
+        runner = BridgeRunner(this, prefs, executor)
+        pollHandler.post(pollTask)
+    }
+
+    private fun stopPolling() {
+        polling = false
+        pollHandler.removeCallbacks(pollTask)
+        runner?.stop()
+        runner = null
+    }
+
+    override fun onAsk(cmd: RemoteCommand, askText: String, answer: (UserDecision) -> Unit) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            AlertDialog.Builder(this)
+                .setTitle("MCP request: ${cmd.command}")
+                .setMessage(
+                    "$askText\n\nTool: ${cmd.command}\nFrom: ${cmd.from.ifBlank { "unknown" }}\n\nAllow this tool to run?"
+                )
+                .setCancelable(false)
+                .setPositiveButton("Allow once") { _, _ -> answer(UserDecision.ALLOW_ONCE) }
+                .setNeutralButton("Always allow") { _, _ -> answer(UserDecision.ALWAYS_ALLOW) }
+                .setNegativeButton("Deny") { _, _ -> answer(UserDecision.DENY) }
+                .show()
+        }
+    }
+
+    override fun onBridgeChanged() {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            applyMode()
+            refreshHero()
+        }
+    }
+
+    override fun isFinishingUi(): Boolean = isFinishing || isDestroyed
+
+    companion object {
+        private const val GRID_COLUMNS = 4
+        private const val GRID_HEIGHT_DP = 170
+        private const val POLL_MS = 4000L
+        private const val CLOCK_MS = 15000L
+    }
+}
