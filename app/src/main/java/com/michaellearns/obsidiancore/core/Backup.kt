@@ -37,7 +37,8 @@ data class BackupSnapshot(
     val handsOn: Boolean,
     val gestures: Map<GestureTrigger, GestureAction> = emptyMap(),
     val hidden: HiddenBackup = HiddenBackup(),
-    val iconSize: IconSize = IconSize.NORMAL
+    val iconSize: IconSize = IconSize.NORMAL,
+    val folders: List<Folder> = emptyList()
 )
 
 /** What the restore message counts. */
@@ -67,7 +68,8 @@ object Backup {
 
     private val SETTINGS_KEYS = setOf(
         "currentMode", "modes", "categories", "vault",
-        "floatingButton", "backgroundListening", "buffyHands", "gestures", "hidden", "iconSize"
+        "floatingButton", "backgroundListening", "buffyHands", "gestures", "hidden", "iconSize",
+        "folders"
     )
     private val VAULT_KEYS = setOf(
         "master", "link", "toolAllowed", "toolPermissions", "pauseAllUntil", "pauses"
@@ -160,6 +162,15 @@ object Backup {
         h.put("pinSalt", snapshot.hidden.pinSalt)
         s.put("hidden", h)
         s.put("iconSize", snapshot.iconSize.id)
+
+        val fArr = JSONArray()
+        for (folder in snapshot.folders) {
+            val fo = JSONObject()
+            fo.put("name", folder.name)
+            fo.put("apps", JSONArray(folder.apps))
+            fArr.put(fo)
+        }
+        s.put("folders", fArr)
         root.put("settings", s)
         return root
     }
@@ -354,6 +365,36 @@ object Backup {
             if (parsed != null) iconSize = parsed else skipped.add("iconSize")
         }
 
+        // folders (missing in a v0.10.0 backup: no folders, nothing skipped)
+        val foldersOut = ArrayList<Folder>()
+        if (s.has("folders")) {
+            val arr = s.optJSONArray("folders")
+            if (arr == null) {
+                skipped.add("folders")
+            } else {
+                for (i in 0 until arr.length()) {
+                    val fo = arr.optJSONObject(i)
+                    val name = if (fo != null) Folders.cleanName(fo.optString("name", "")) else null
+                    if (fo == null || name == null) {
+                        skipped.add("folders")
+                        continue
+                    }
+                    val appsArr = fo.optJSONArray("apps")
+                    if (fo.has("apps") && appsArr == null) skipped.add("folders")
+                    val pkgList = ArrayList<String>()
+                    if (appsArr != null) {
+                        for (j in 0 until appsArr.length()) {
+                            val v = appsArr.opt(j)
+                            if (v is String) pkgList.add(v) else skipped.add("folders")
+                        }
+                    }
+                    if (foldersOut.size < Folders.MAX_FOLDERS) {
+                        foldersOut.add(Folder(name, Folders.cleanApps(pkgList)))
+                    }
+                }
+            }
+        }
+
         val snapshot = BackupSnapshot(
             currentMode = currentMode,
             modes = modesOut,
@@ -364,7 +405,8 @@ object Backup {
             handsOn = handsOn,
             gestures = gesturesOut,
             hidden = hiddenOut,
-            iconSize = iconSize
+            iconSize = iconSize,
+            folders = foldersOut
         )
         return BackupRead(snapshot, skipped.distinct())
     }
