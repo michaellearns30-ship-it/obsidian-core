@@ -37,7 +37,8 @@ class Drawer(
     private val host: MainActivity,
     private val prefs: Prefs,
     private val onOpenApp: (AppInfo) -> Unit,
-    private val onLongPressApp: (AppInfo) -> Unit
+    private val onLongPressApp: (AppInfo) -> Unit,
+    private val onOpenVault: () -> Unit
 ) {
     val root = FrameLayout(host)
 
@@ -91,6 +92,25 @@ class Drawer(
         header.orientation = LinearLayout.VERTICAL
         header.setPadding(0, 0, 0, dp(6))
         header.setOnTouchListener(touch)
+
+        // Drawer top row: label + MCP Vault entry
+        val topRow = LinearLayout(context)
+        topRow.orientation = LinearLayout.HORIZONTAL
+        topRow.gravity = Gravity.CENTER_VERTICAL
+        topRow.setPadding(0, 0, 0, dp(6))
+        val appsLabel = Ui.text(context, "APPS", 11f, Ui.DIM, true)
+        appsLabel.letterSpacing = 0.14f
+        topRow.addView(appsLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val vaultBtn = Ui.text(context, "[ MCP VAULT ]", 11f, Ui.NUMERAL, true)
+        vaultBtn.letterSpacing = 0.08f
+        vaultBtn.setPadding(dp(10), dp(6), dp(10), dp(6))
+        vaultBtn.background = Ui.rounded(context, Ui.SLATE, Ui.CRIMSON, 8)
+        vaultBtn.setOnClickListener {
+            close()
+            onOpenVault()
+        }
+        topRow.addView(vaultBtn)
+        header.addView(topRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         input = EditText(context)
         input.hint = "Search apps"

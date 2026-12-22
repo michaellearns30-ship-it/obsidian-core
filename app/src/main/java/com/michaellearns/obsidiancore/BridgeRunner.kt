@@ -2,11 +2,14 @@ package com.michaellearns.obsidiancore
 
 import com.michaellearns.obsidiancore.core.Gate
 import com.michaellearns.obsidiancore.core.GateDecision
+import com.michaellearns.obsidiancore.core.McpVault
 import com.michaellearns.obsidiancore.core.RemoteCommand
 import com.michaellearns.obsidiancore.core.RowCodec
 import com.michaellearns.obsidiancore.core.ToolCatalog
 import com.michaellearns.obsidiancore.core.ToolPermission
 import com.michaellearns.obsidiancore.core.UserDecision
+import com.michaellearns.obsidiancore.core.VaultDecision
+import com.michaellearns.obsidiancore.core.VaultState
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -69,17 +72,33 @@ class BridgeRunner(
             if (stopped) break
             if (cmd.id in inflight) continue
 
+            // A pause that ran out turns into "ask me again" before we check this command.
+            val checkNow = System.currentTimeMillis()
+            prefs.expirePauses(checkNow)
+
             val spec = ToolCatalog.find(cmd.command)
             val tokenOk = cmd.token != null && cmd.token == RowCodec.ROOM_TOKEN
             val permission = if (spec != null) prefs.permission(cmd.command) else null
-            val decision = Gate.decide(cmd.command, permission, tokenOk)
+            val check = McpVault.check(
+                cmd.command,
+                checkNow,
+                VaultState(
+                    masterOn = prefs.mcpMaster(),
+                    linkOn = prefs.mcpLink(),
+                    toolAllowed = prefs.toolAllowed(cmd.command),
+                    toolPausedUntil = prefs.pauseUntil(cmd.command),
+                    allPausedUntil = prefs.pauseAllUntil(),
+                    permission = permission,
+                    tokenOk = tokenOk
+                )
+            )
 
-            when (decision) {
-                GateDecision.Run -> {
+            when (check.decision) {
+                VaultDecision.RUN -> {
                     val outcome = runTool(cmd)
                     results.add(Triple(cmd.id, outcome.first, outcome.second))
                 }
-                GateDecision.Ask -> {
+                VaultDecision.ASK -> {
                     inflight.add(cmd.id)
                     if (host.isFinishingUi()) {
                         // App is closing. Leave the command pending so it is asked next time.
@@ -106,11 +125,10 @@ class BridgeRunner(
                         }
                     }
                 }
-                is GateDecision.Refuse -> {
-                    val now = System.currentTimeMillis()
-                    val res = RowCodec.makeResult("refused", "Refused: ${decision.reason}", null, now, 0)
+                VaultDecision.DENY -> {
+                    val res = RowCodec.makeResult("denied", check.reason, null, checkNow, 0)
                     results.add(Triple(cmd.id, "error", res))
-                    prefs.addLog(LogEntry(now, cmd.command, argsSummary(cmd.args), "refused", decision.reason, cmd.from))
+                    prefs.addLog(LogEntry(checkNow, cmd.command, argsSummary(cmd.args), "denied", check.reason, cmd.from))
                 }
             }
         }
