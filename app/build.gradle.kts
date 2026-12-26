@@ -3,22 +3,42 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val releaseKeystore = System.getenv("OBSIDIAN_KEYSTORE_FILE")
+
 android {
     namespace = "com.michaellearns.obsidiancore"
-    compileSdk = 35
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.michaellearns.obsidiancore"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 12
-        versionName = "0.12.0"
+        targetSdk = 36
+        versionCode = 13
+        versionName = "0.13.0"
+    }
+
+    signingConfigs {
+        if (!releaseKeystore.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("OBSIDIAN_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("OBSIDIAN_KEY_ALIAS")
+                keyPassword = System.getenv("OBSIDIAN_KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = false
+            }
+        }
     }
 
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
