@@ -15,9 +15,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -28,12 +29,34 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.11.1'
 
-      - name: Ensure Android platform 35
+      - name: Ensure Android platform 36
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1 || true
+
+      - name: Check signing secrets
+        env:
+          KS_B64: ${{ secrets.OBSIDIAN_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.OBSIDIAN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.OBSIDIAN_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.OBSIDIAN_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$KS_B64" ] || missing="$missing OBSIDIAN_KEYSTORE_BASE64"
+          [ -n "$KS_PASS" ] || missing="$missing OBSIDIAN_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || missing="$missing OBSIDIAN_KEY_ALIAS"
+          [ -n "$KEY_PASS" ] || missing="$missing OBSIDIAN_KEY_PASSWORD"
+          if [ -n "$missing" ]; then echo "::error::Missing signing secrets:$missing"; exit 1; fi
+
+      - name: Decode release keystore
+        env:
+          KS_B64: ${{ secrets.OBSIDIAN_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/obsidian-core-release.p12"
+          chmod 600 "$RUNNER_TEMP/obsidian-core-release.p12"
+          echo "OBSIDIAN_KEYSTORE_FILE=$RUNNER_TEMP/obsidian-core-release.p12" >> "$GITHUB_ENV"
 
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon --stacktrace
@@ -45,98 +68,89 @@ jobs:
             [ -f "$f" ] || continue
             python3 - "$f" <<'PY'
           import sys, xml.etree.ElementTree as ET
-          path = sys.argv[1]
-          root = ET.parse(path).getroot()
+          root = ET.parse(sys.argv[1]).getroot()
           for tc in root.iter('testcase'):
               for fail in list(tc.findall('failure')) + list(tc.findall('error')):
-                  name = tc.get('classname', '') + '.' + tc.get('name', '')
                   msg = (fail.get('message') or (fail.text or '')).strip().splitlines()
-                  first = msg[0] if msg else 'failed'
-                  print(f"::error title={name}::{first[:900]}")
+                  print("::error title=" + tc.get('classname','') + '.' + tc.get('name','') + "::" + (msg[0] if msg else 'failed')[:900])
           PY
           done
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Check APK and prepare files
+      - name: Build signed release APK
+        env:
+          OBSIDIAN_KEYSTORE_PASSWORD: ${{ secrets.OBSIDIAN_KEYSTORE_PASSWORD }}
+          OBSIDIAN_KEY_ALIAS: ${{ secrets.OBSIDIAN_KEY_ALIAS }}
+          OBSIDIAN_KEY_PASSWORD: ${{ secrets.OBSIDIAN_KEY_PASSWORD }}
         run: |
-          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt2"
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          echo "== APK permissions =="
-          "$AAPT" dump permissions "$APK" | tee permissions.txt
-          echo "== APK badging =="
-          "$AAPT" dump badging "$APK" | grep -E "package:|launchable-activity" | tee -a permissions.txt
-          if ! grep -q "android.permission.INTERNET" permissions.txt; then
-            echo "ERROR: INTERNET permission missing from APK"
-            exit 1
-          fi
-          if ! grep -q "android.permission.SYSTEM_ALERT_WINDOW" permissions.txt; then
-            echo "ERROR: SYSTEM_ALERT_WINDOW permission missing from APK"
-            exit 1
-          fi
-          if ! grep -q "android.permission.FOREGROUND_SERVICE" permissions.txt; then
-            echo "ERROR: FOREGROUND_SERVICE permission missing from APK"
-            exit 1
-          fi
-          if ! grep -q "android.permission.FOREGROUND_SERVICE_DATA_SYNC" permissions.txt; then
-            echo "ERROR: FOREGROUND_SERVICE_DATA_SYNC permission missing from APK"
-            exit 1
-          fi
-          if ! grep -q "android.permission.POST_NOTIFICATIONS" permissions.txt; then
-            echo "ERROR: POST_NOTIFICATIONS permission missing from APK"
-            exit 1
-          fi
-          if ! grep -q "android.permission.RECEIVE_BOOT_COMPLETED" permissions.txt; then
-            echo "ERROR: RECEIVE_BOOT_COMPLETED permission missing from APK"
-            exit 1
-          fi
-          COUNT=$(grep -c "android.permission" permissions.txt || true)
-          if [ "$COUNT" -ne 6 ]; then
-            echo "ERROR: expected 6 permissions (INTERNET, SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_DATA_SYNC, POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED), found $COUNT"
-            exit 1
-          fi
-          if ! "$AAPT" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "android.intent.category.HOME"; then
-            echo "ERROR: HOME category missing from manifest"
-            exit 1
-          fi
-          if ! "$AAPT" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "BuffyHandsService"; then
-            echo "ERROR: BuffyHandsService missing from manifest"
-            exit 1
-          fi
-          if ! "$AAPT" dump xmltree "$APK" --file AndroidManifest.xml | grep -q "android.permission.BIND_ACCESSIBILITY_SERVICE"; then
-            echo "ERROR: BIND_ACCESSIBILITY_SERVICE missing from BuffyHandsService"
-            exit 1
-          fi
-          VERSION=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          mkdir -p out
-          cp "$APK" "out/obsidian-core-v${VERSION}-debug.apk"
-          cd out
-          sha256sum "obsidian-core-v${VERSION}-debug.apk" > "obsidian-core-v${VERSION}-debug.apk.sha256"
-          cat "obsidian-core-v${VERSION}-debug.apk.sha256"
-          ls -l
-          cat permissions.txt >> "$GITHUB_STEP_SUMMARY" || true
+          [ -s "$OBSIDIAN_KEYSTORE_FILE" ] || { echo "::error::Release keystore file is missing"; exit 1; }
+          gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Check release APK and prepare files
+        id: prepare
+        run: bash .github/scripts/check-release-apk.sh
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: obsidian-core-v${{ env.VERSION }}-debug
+          name: obsidian-core-v${{ env.VERSION }}-release
           path: out/*
           if-no-files-found: error
+
+  safe-install-check:
+    needs: build
+    uses: michaellearns30-ship-it/safe-install-check/.github/workflows/safe-install-check.yml@main
+    with:
+      artifact_name: obsidian-core-v${{ needs.build.outputs.version }}-release
+
+  publish:
+    needs: [build, safe-install-check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: michaellearns30-ship-it/safe-install-check
+          ref: main
+          path: scanner
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: obsidian-core-v${{ needs.build.outputs.version }}-release
+          path: out
+
+      - name: Write Safe Install Check report
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          APK="out/obsidian-core-v${VERSION}-release.apk"
+          set +e
+          python3 scanner/safe_install_check.py "$APK" > out/safe-install-check-report.txt 2>&1
+          status=$?
+          set -e
+          cat out/safe-install-check-report.txt
+          { echo "## Safe Install Check"; echo; echo '```'; cat out/safe-install-check-report.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ] || grep -q "\[FAIL\]" out/safe-install-check-report.txt; then
+            echo "::error::Safe Install Check reported a FAIL"
+            exit 1
+          fi
 
       - name: Ensure release exists
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release view "v${VERSION}" > /dev/null 2>&1 || \
-            gh release create "v${VERSION}" --target main --title "Obsidian Core v${VERSION}" \
-              --notes "Obsidian Core v${VERSION}. HOME-capable Android launcher: Aztec-style command ring, three modes (BAY, FORGE, HOME), app drawer, search, hidden apps with a PIN, gestures, backup and restore, icon size, folders, Buffy Hands, and its own MCP tools over the Supabase workshop_ledger row obsidian-core-room. New in v0.12.0: Buffy box. A small floating text box that only Buffy controls over MCP. bh_box_show shows the box with text (place top or bottom, timeout 10 to 180 s, default 90 s) and it has two buttons, Send and Close. The box never takes focus and never opens the keyboard. bh_box_send puts the box text into the focused text field of the app under the box without opening the keyboard; if no field is focused, or the focused field is in the launcher itself, it says so plainly and types nothing. bh_box_tap is a separate tap call to focus a field while the box is up. The box closes on Send, on Close, on timeout, and when the Buffy Hands switch goes off, so it never stays stuck on the screen. All three tools have their own MCP Vault checkbox, setting and pause like the other bh_* tools. No new permission, no new library. Earlier versions: folders (v0.11.0), icon size (v0.10.0), hidden apps with a PIN (v0.9.0), home screen gestures (v0.8.0), backup and restore (v0.7.0), Buffy Hands (v0.6.0), background listening (v0.5.0), floating MCP dot (v0.4.0), MCP Vault (v0.3.0), drawer and search (v0.2.0), ring and modes (v0.1.0). See the release for each version for its full notes."
+          cat > release-notes.md <<EOF
+          Obsidian Core v${VERSION}. First signed release build. Signed with Mike's own release key (certificate SHA-256 361125561b56b8a0dfe9601135ad8fbf54e3aa24fbb40a48416b455fd2d413df), not the Android debug key. android:debuggable is false. APK Signature Scheme v2 and v3 are present. targetSdk is 36 (Android 16). Predictive back is opted out. BootReceiver is not exported; MainActivity stays exported for HOME/LAUNCHER, and BuffyHandsService stays exported with BIND_ACCESSIBILITY_SERVICE, as Android requires for an accessibility service. Package id is still com.michaellearns.obsidiancore. v0.12.0 test builds were debug-signed with a different key, so this release cannot update over them: export settings from Settings > BACKUP, uninstall the old build, then install this APK fresh. Features are the same as v0.12.0, including Buffy box. The Safe Install Check report is attached and shows 0 FAIL.
+          EOF
+          gh release view "v${VERSION}" > /dev/null 2>&1 || gh release create "v${VERSION}" --target main --title "Obsidian Core v${VERSION}" --notes-file release-notes.md
 
-      - name: Attach APK to release
+      - name: Attach APK and report to release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           gh release upload "v${VERSION}" \
-            "out/obsidian-core-v${VERSION}-debug.apk" \
-            "out/obsidian-core-v${VERSION}-debug.apk.sha256" --clobber
+            "out/obsidian-core-v${VERSION}-release.apk" \
+            "out/obsidian-core-v${VERSION}-release.apk.sha256" \
+            "out/safe-install-check-report.txt" --clobber
